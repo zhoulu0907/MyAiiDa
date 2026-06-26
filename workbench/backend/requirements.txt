@@ -1,0 +1,12 @@
+# AiiDA 实验室科研工作台 业务后端 依赖说明
+#
+# 本后端真实调用 AiiDA，因此与 aiida-core 共用同一 Python 环境（根 .venv）。
+# aiida-core 自身及其依赖（SQLAlchemy / Pydantic / pytest-asyncio 等）已在根环境提供。
+# 以下为工作台业务后端在 aiida-core 之外额外需要的依赖：
+
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic-settings>=2.5
+python-multipart>=0.0.9       # 文件/表单上传（导入中心）
+sse-starlette>=2.1            # 实时状态推送（批次监控 / 任务中心）
+httpx>=0.27                   # 测试（ASGI TestClient）
