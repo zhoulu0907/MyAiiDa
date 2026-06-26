@@ -1,0 +1,37 @@
+"""业务错误码常量。
+
+用法：raise HTTPException(status, detail={"code": AUTH_FORBIDDEN, "message": "..."})
+测试据此断言 response.json()["detail"]["code"]。
+"""
+
+from __future__ import annotations
+
+# 认证 / 授权
+AUTH_REQUIRED = "AUTH_REQUIRED"
+AUTH_INVALID_CREDENTIALS = "AUTH_INVALID_CREDENTIALS"
+AUTH_FORBIDDEN = "AUTH_FORBIDDEN"
+AUTH_ROLE_FORBIDDEN = "AUTH_ROLE_FORBIDDEN"
+
+# 短编号
+SHORTID_NOT_FOUND = "SHORTID_NOT_FOUND"
+SHORTID_INVALID = "SHORTID_INVALID"
+
+# 资源
+NOT_FOUND = "NOT_FOUND"
+
+# 实验预检
+PREFLIGHT_CODE_UNAVAILABLE = "PREFLIGHT_CODE_UNAVAILABLE"
+PREFLIGHT_COMPUTER_UNAVAILABLE = "PREFLIGHT_COMPUTER_UNAVAILABLE"
+PREFLIGHT_INPUT_INCOMPLETE = "PREFLIGHT_INPUT_INCOMPLETE"
+PREFLIGHT_DUPLICATE = "PREFLIGHT_DUPLICATE"
+
+# 删除
+DELETE_STALE_TOKEN = "DELETE_STALE_TOKEN"
+
+# AiiDA
+AIIDA_NOT_READY = "AIIDA_NOT_READY"
+
+
+def err(code: str, message: str) -> dict:
+    """构造 HTTPException detail。"""
+    return {"code": code, "message": message}

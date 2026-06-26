@@ -42,11 +42,24 @@ def create_app() -> FastAPI:
 
 
 def _register_routers(app: FastAPI) -> None:
-    """注册业务路由。随实现逐步启用。"""
-    from .routers import resources
+    """自动注册业务路由：扫描 app/routers/*.py，凡含 `router` 属性即挂载。
+
+    各域只需新增独立路由文件即可被纳入，无需集中维护注册表（便于并行开发）。
+    """
+    import importlib
+    import pkgutil
+
+    from .db import init_db
+    from .routers import __path__ as router_paths
+
+    init_db()
 
     api_prefix = "/api/workbench"
-    app.include_router(resources.router, prefix=api_prefix)
+    for _, name, _ in pkgutil.iter_modules(router_paths):
+        module = importlib.import_module(f".routers.{name}", __package__)
+        router = getattr(module, "router", None)
+        if router is not None:
+            app.include_router(router, prefix=api_prefix)
 
 
 app = create_app()
