@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Node / 前端
+node_modules/
+dist/
+
+# 测试产物
+test-results/
+.playwright/
+
+# 环境配置（含本地密码，用 config.py 默认值兜底）
+.env
+
+# 系统
+.DS_Store

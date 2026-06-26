@@ -1,0 +1,42 @@
+# Provenance 服务基础设施
+# 本机 CPU: x86_64 (Intel) → 使用标准 linux/amd64 镜像，无需 arm64 适配
+services:
+  postgres:
+    image: postgres:16
+    platform: linux/amd64
+    container_name: provenance-postgres
+    environment:
+      POSTGRES_USER: provenance
+      POSTGRES_PASSWORD: provenance
+      POSTGRES_DB: provenance
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U provenance -d provenance"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    platform: linux/amd64
+    container_name: provenance-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: provenance
+      RABBITMQ_DEFAULT_PASS: provenance
+    ports:
+      - "5672:5672"    # AMQP
+      - "15672:15672"  # 管理界面
+    volumes:
+      - mqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 6s
+      retries: 12
+
+volumes:
+  pgdata:
+  mqdata:
