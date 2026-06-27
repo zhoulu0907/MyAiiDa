@@ -23,3 +23,7 @@ test-results/
 .env
 .env.*
 !.env.example
+
+# tsc -b 产物（vite.config 编译）
+workbench/frontend/vite.config.d.ts
+workbench/frontend/vite.config.js
