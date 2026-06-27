@@ -478,3 +478,13 @@
 - P1：006/010/013/016 通过 ✅；其余 P1 待续
 - 金丝雀 E2E：原 7 步仍 5/5 通过（实测；后续需补 Code/Computer/UI 扫描步骤）
 - 无跨项目越权（TC-GAP-P0-006 已验）✅
+
+### 2026-06-27 第二轮（aiida-prod 真实环境 + worktree agent）
+| TC ID | 状态 | 测试文件 |
+|---|---|---|
+| TC-GAP-P0-001 IPv4/不可用检测 | ✅ | vite 127.0.0.1 代理 + AppLayout runtime/status 探测 banner |
+| TC-GAP-P0-003 真实 submit | ✅ | tests/test_submit_async.py（daemon_runner.submit_run：prod 异步/calcfunction 同步降级；3参产真实 ProcessNode） |
+| TC-GAP-P0-004 Code/Computer | ✅ | tests/test_preflight_code.py（preflight 4项检查 + 兼容查询；Designer 选择器） |
+| TC-GAP-P0-005 真实 kill | ✅ | tests/test_run_control.py（kill_processes；已结束 skipped；越权404） |
+
+aiida-prod（PG 5433+RabbitMQ 5673）已就位，prod_profile 用 core.psql_dos+core.rabbitmq，配 localhost-test Computer+add-test Code。
