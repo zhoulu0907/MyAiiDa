@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from . import errors
 from .db import get_db
 from .models import AuditLog, Session as SessionRow, User
+from .schemas import Role
 
 _TOKEN_TTL_DAYS = 30
 bearer = HTTPBearer(auto_error=False)
