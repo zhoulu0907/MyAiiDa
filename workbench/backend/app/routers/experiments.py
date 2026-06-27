@@ -13,10 +13,11 @@ from .. import errors
 from ..aiida_client import ensure_profile
 from ..aiida_helpers import load_node_by_short_id
 from ..auth import get_current_user, user_can_access_project, write_audit
+from ..daemon_runner import submit_run
 from ..db import get_db
 from ..models import Project, User
 from ..shortid import register, resolve
-from ..templates_registry import get_template, run_template
+from ..templates_registry import get_template
 
 router = APIRouter(tags=["experiments"])
 
@@ -177,13 +178,26 @@ def submit_experiment(
     for idx, combo in enumerate(matrix):
         run_inputs = dict(data_nodes)
         run_inputs["parameters"] = combo
-        outputs, node = run_template(template["id"], run_inputs)
+        # 真实异步 submit（有 broker 且模板为可 submit 的 Process 类），
+        # 否则同步降级 run_get_node（dev 无 broker / calcfunction 模板）。
+        # 现有 relax/bands 为 calcfunction，故当前走同步降级；接入真实 CalcJob/WorkChain
+        # 模板并向 submit_run 传入其 Process 类后即在 prod 自动异步化。详见 daemon_runner。
+        outputs, node, _mode = submit_run(template["id"], run_inputs)
         run_short = register("RUN", db, aiida_pk=node.pk, aiida_uuid=str(node.uuid), project_id=project.id)
         node.label = f"{template['name']} #{idx + 1}"
         batch_group.add_nodes(node)
         if project_group is not None:
             project_group.add_nodes(node)
-        runs.append({"short_id": run_short, "name": node.label, "pk": node.pk, "exit_status": node.exit_status})
+        runs.append(
+            {
+                "short_id": run_short,
+                "name": node.label,
+                "pk": node.pk,
+                "exit_status": node.exit_status,
+                # 同步降级=finished，异步=created/waiting（提交后立即返回，不等计算结束）
+                "process_state": node.process_state.value if node.process_state else None,
+            }
+        )
 
     write_audit(db, user, "experiment.submit", "experiment", exp_short, after={"runs": len(runs)})
     result = {"batch_short_id": exp_short, "template": template["id"], "runs": runs, "count": len(runs)}
