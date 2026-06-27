@@ -130,6 +130,26 @@ export interface TaskResults {
   node_results: TaskResultEntry[]
 }
 
+export interface GraphNodeData {
+  id: string
+  label: string
+  type: string
+  short_id?: string
+  status?: string
+}
+
+export interface GraphEdgeData {
+  source: string
+  target: string
+  label?: string
+}
+
+export interface TaskGraphData {
+  task_short_id: string
+  nodes: GraphNodeData[]
+  edges: GraphEdgeData[]
+}
+
 export const taskApi = {
   list: async (): Promise<{ items: TaskSummary[]; count: number }> =>
     (await http.get('/research-tasks')).data,
@@ -147,4 +167,6 @@ export const taskApi = {
     (await http.get(`/research-tasks/${id}/replay`)).data,
   results: async (id: string): Promise<TaskResults> =>
     (await http.get(`/research-tasks/${id}/results`)).data,
+  graphData: async (id: string): Promise<TaskGraphData> =>
+    (await http.get(`/research-tasks/${id}/graph-data`)).data,
 }

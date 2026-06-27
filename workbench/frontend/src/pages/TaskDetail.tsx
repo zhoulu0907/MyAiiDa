@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Button, Card, Descriptions, Input, Modal, Progress, Space, Spin, Table, Tabs, Tag, Timeline, Typography, message } from 'antd'
 import { ArrowLeftOutlined, CheckCircleOutlined, ExperimentOutlined, PlayCircleOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
+import { Graph } from '@antv/g6'
 import { taskApi } from '../api/research-tasks'
 import { extractError } from '../api/client'
-import type { TaskDetail as TaskDetailT, ReplayEvent, TaskResults, ValidationResult } from '../api/research-tasks'
+import type { TaskDetail as TaskDetailT, GraphNodeData, ReplayEvent, TaskGraphData, TaskResults, ValidationResult } from '../api/research-tasks'
 
 const STATUS_COLOR: Record<string, string> = {
   草稿: 'default', 待执行: 'blue', 运行中: 'processing', 已完成: 'success', 异常: 'error', 人工确认中: 'warning', 未开始: 'default',
@@ -19,6 +20,16 @@ const EVENT_COLOR: Record<string, string> = {
 }
 
 const AVAILABLE_STATUS = new Set(['已完成', 'processed', 'finished', 'success', 'available', '已处理'])
+
+// G6 节点配色：task=蓝, stage=青, experiment=绿, run=橙, data=灰紫
+const TYPE_COLOR: Record<string, { fill: string; stroke: string }> = {
+  task: { fill: '#1677ff', stroke: '#0958d9' },
+  stage: { fill: '#13c2c2', stroke: '#08979c' },
+  experiment: { fill: '#52c41a', stroke: '#389e0d' },
+  run: { fill: '#fa8c16', stroke: '#d46b08' },
+  data: { fill: '#722ed1', stroke: '#531dab' },
+}
+const DEFAULT_NODE_COLOR = { fill: '#8c8c8c', stroke: '#595959' }
 
 interface DataAssetRow {
   dat: string
@@ -52,6 +63,8 @@ export function TaskDetail({ shortId, onBack }: { shortId: string; onBack: () =>
   const [bindExpId, setBindExpId] = useState('')
   // 预加载结果，用于节点→实验短编号映射（详情接口的 node 仅含 experiment_id 数字）
   const [results, setResults] = useState<TaskResults | null>(null)
+  const [graphData, setGraphData] = useState<TaskGraphData | null>(null)
+  const graphRef = useRef<HTMLDivElement>(null)
   const expShortByNode: Record<string, string> = {}
   results?.node_results.forEach((r) => { if (r.experiment_short_id) expShortByNode[r.node_short_id] = r.experiment_short_id })
 
@@ -88,7 +101,63 @@ export function TaskDetail({ shortId, onBack }: { shortId: string; onBack: () =>
     taskApi.replay(shortId)
       .then(setReplay)
       .catch((e) => { message.error(extractError(e)); setReplay({ events: [] }) })
+    taskApi.graphData(shortId)
+      .then(setGraphData)
+      .catch(() => setGraphData(null))
   }, [shortId])
+
+  // 渲染 AiiDA provenance 知识图谱（任务→阶段→节点→实验→运行→数据）
+  useEffect(() => {
+    if (!graphData || graphData.nodes.length === 0 || !graphRef.current) return
+    const container = graphRef.current
+    const graph = new Graph({
+      container,
+      width: container.clientWidth || 800,
+      height: 500,
+      autoFit: 'view',
+      padding: 30,
+      data: {
+        nodes: graphData.nodes.map((n: GraphNodeData) => ({ id: n.id, data: { type: n.type, label: n.label } })),
+        edges: graphData.edges.map((e) => ({ source: e.source, target: e.target, data: { label: e.label } })),
+      },
+      layout: { type: 'dagre', rankdir: 'LR', nodesep: 30, ranksep: 60 },
+      node: {
+        type: 'rect',
+        style: (d) => {
+          const t = String(d.data?.type ?? '')
+          const c = TYPE_COLOR[t] || DEFAULT_NODE_COLOR
+          // label 含 \n，G6 默认不换行，取第一段保证可读
+          const labelText = String(d.data?.label ?? '').split('\n')[0]
+          return {
+            size: [120, 40],
+            radius: 8,
+            fill: c.fill,
+            stroke: c.stroke,
+            lineWidth: 1,
+            labelText,
+            labelFontSize: 11,
+            labelFill: '#fff',
+            labelPlacement: 'center',
+          }
+        },
+      },
+      edge: {
+        type: 'line',
+        style: (d) => ({
+          endArrow: true,
+          stroke: '#bfbfbf',
+          labelText: String(d.data?.label ?? ''),
+          labelFontSize: 10,
+          labelFill: '#595959',
+        }),
+      },
+      behaviors: ['drag-canvas', 'zoom-canvas', 'drag-element'],
+    })
+    graph.render()
+    return () => {
+      graph.destroy()
+    }
+  }, [graphData])
 
   function runValidate() {
     setValidating(true)
@@ -167,6 +236,15 @@ export function TaskDetail({ shortId, onBack }: { shortId: string; onBack: () =>
                     <Tag color="success">已完成 {detail.completed_count}</Tag>
                     <Tag color="error">异常 {detail.failed_count}</Tag>
                   </Space>
+                </Card>
+                <Card size="small" title="Provenance 知识图谱" styles={{ body: { padding: 0 } }}>
+                  {!graphData ? (
+                    <Spin style={{ display: 'block', padding: 40 }} />
+                  ) : graphData.nodes.length === 0 ? (
+                    <Typography.Text type="secondary" style={{ display: 'block', padding: 24 }}>暂无图谱数据</Typography.Text>
+                  ) : (
+                    <div ref={graphRef} style={{ width: '100%', height: 500 }} />
+                  )}
                 </Card>
               </Space>
             ),
