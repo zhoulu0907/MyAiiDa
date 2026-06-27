@@ -1,0 +1,40 @@
+# aiida-prod：为 workbench 开发环境提供 PostgreSQL + RabbitMQ 基础设施
+# （后端用全新空 AiiDA core.psql_dos profile 接入，不涉及既有 AiiDA 数据）
+services:
+  postgres:
+    image: postgres:16
+    container_name: aiida-prod-postgres
+    environment:
+      POSTGRES_USER: aiida
+      POSTGRES_PASSWORD: aiida
+      POSTGRES_DB: aiida
+    ports:
+      - "5433:5432"  # 5433 避免与宿主已用 5432 冲突
+    volumes:
+      - aiproduct_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aiida -d aiida"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: aiida-prod-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: aiida
+      RABBITMQ_DEFAULT_PASS: aiida
+    ports:
+      - "5673:5672"    # AMQP
+      - "15673:15672"  # 管理界面
+    volumes:
+      - aiproduct_mqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 6s
+      retries: 20
+
+volumes:
+  aiproduct_pgdata:
+  aiproduct_mqdata:
