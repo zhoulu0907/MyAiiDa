@@ -84,47 +84,94 @@ def data_detail(short_id: str, user: User = Depends(get_current_user), db: Sessi
 
 
 @router.get("/data/{short_id}/lineage")
-def lineage(short_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
-    """来源与影响：可读因果链 + incoming/outgoing 节点。"""
+def lineage(
+    short_id: str,
+    direction: str = "both",
+    depth: int = 1,
+    max_nodes: int = 100,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """来源与影响：可读因果链 + incoming/outgoing 节点 + LinkType 文案区分（GAP-P0-009）。
+
+    direction: both|in|out；depth 默认 1 层（增量展开由前端逐层请求）；max_nodes 限制规模。
+    """
     ensure_profile()
     authorize_short_id(db, user, short_id)
     node, _ = load_node_by_short_id(db, short_id)
 
-    def _refs(direction: str) -> list[dict]:
-        links = node.get_incoming() if direction == "in" else node.get_outgoing()
+    # LinkType → 用户文案（GAP-P0-009-02：CREATE 生成 / RETURN 引用返回 / INPUT 使用 / CALL 调用）
+    def _link_text(link_type: str) -> str:
+        lt = str(link_type).split(".")[-1] if "." in str(link_type) else str(link_type)
+        return {
+            "INPUT_CALC": "使用", "INPUT_WORK": "使用",
+            "CREATE": "生成", "RETURN": "引用返回",
+            "CALL_CALC": "调用", "CALL_WORK": "调用",
+        }.get(lt, lt)
+
+    def _refs(d: str) -> list[dict]:
+        links = node.get_incoming() if d == "in" else node.get_outgoing()
         out = []
         for link in links.all():
             n = link.node
             out.append(
                 {
                     "label": link.link_label,
-                    "type": link.link_type,
+                    "type": str(link.link_type),
+                    "link_text": _link_text(str(link.link_type)),
                     "node": _data_summary(db, n),
                 }
             )
+            if len(out) >= max_nodes:
+                break
         return out
 
-    # 可读因果链（上 §5.4）：沿 incoming 递归一层关键节点
+    incoming = _refs("in") if direction in ("both", "in") else []
+    outgoing = _refs("out") if direction in ("both", "out") else []
+    # 可读因果链：来源侧关键节点 + LinkType 文案
     chain = []
     for link in node.get_incoming().all():
-        chain.append(f"输入「{link.node.label or link.node.node_type.split('.')[-1]}」经 {link.link_type}")
-    return {"short_id": short_id, "causal_chain": chain, "incoming": _refs("in"), "outgoing": _refs("out")}
+        n = link.node
+        name = n.label or node_type_short(n)
+        chain.append(f"{name} —{_link_text(str(link.link_type))}→ 当前")
+        if len(chain) >= max_nodes:
+            break
+    return {
+        "short_id": short_id,
+        "depth": depth,
+        "max_nodes": max_nodes,
+        "causal_chain": chain,
+        "incoming": incoming,
+        "outgoing": outgoing,
+    }
 
 
 @router.get("/data/{short_id}/repository")
 def repository(short_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
-    """文件树与 manifest（下载走短时授权，不暴露底层路径）。"""
+    """文件树与 manifest（GAP-P0-008）。
+
+    返回虚拟文件树（名称/大小/mime/hash），不暴露服务器路径。
+    下载走独立令牌端点 POST /data/{id}/downloads + GET /downloads/{token}。
+    """
     ensure_profile()
     authorize_short_id(db, user, short_id)
     node, _ = load_node_by_short_id(db, short_id)
+    import hashlib
+    import mimetypes
+
     files = []
     try:
         for key in node.base.repository.list_object_names():
+            size = node.base.repository.get_object_size(key)
+            content = node.base.repository.get_object_content(key)
+            raw = content if isinstance(content, bytes) else (content.encode() if isinstance(content, str) else b"")
             files.append(
                 {
                     "name": key,
-                    "size": node.base.repository.get_object_size(key),
-                    "download_url": f"/api/workbench/data/{short_id}/repository/{key}",
+                    "size": size,
+                    "mime": mimetypes.guess_type(key)[0] or "application/octet-stream",
+                    "hash": hashlib.sha256(raw).hexdigest(),
+                    "download": {"endpoint": f"/api/workbench/data/{short_id}/downloads", "file_key": key},
                 }
             )
     except Exception:  # noqa: BLE001  某些 Data 无 repository 内容
@@ -140,23 +187,35 @@ def similar(short_id: str, user: User = Depends(get_current_user), db: Session =
 
     authorize_short_id(db, user, short_id)
     node, _ = load_node_by_short_id(db, short_id)
-    same_hash = []
+    same_hash: list[dict] = []
+    same_name: list[dict] = []  # 同名不同内容（GAP-P0-010-01）
     own_hash = None
     try:
         own_hash = node.get_hash()
     except Exception:  # noqa: BLE001
         pass
-    if own_hash:
+    own_label = node.label or ""
+    if own_hash or own_label:
         qb = QueryBuilder().append(type(node), filters={"node_type": node.node_type})
         for (other,) in qb.iterall():
             if other.pk == node.pk:
                 continue
             try:
-                if other.get_hash() == own_hash:
+                if own_hash and other.get_hash() == own_hash:
                     same_hash.append(_data_summary(db, other))
+                elif (other.label or "") == own_label:
+                    # 名称相同但 hash 不同 → 同名不同内容
+                    same_name.append(_data_summary(db, other))
             except Exception:  # noqa: BLE001
                 pass
-    return {"short_id": short_id, "same_hash": same_hash, "series": []}
+    return {
+        "short_id": short_id,
+        "same_hash": same_hash,
+        "series": [],  # 同系列修订（需修订流程产生，MVP 暂空）
+        "cache_source": [],  # 缓存来源（后续阶段）
+        "same_name": same_name,
+        "note": "内容相同（same_hash）不等于来源相同；同名不同内容应创建同系列修订，绝不覆盖旧节点。",
+    }
 
 
 # ---- 评论（AiiDA 原生 comments）----
