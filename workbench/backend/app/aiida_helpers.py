@@ -25,14 +25,27 @@ def _lab_dict(node) -> dict:
 
 
 def load_node_by_short_id(db: Session, short_id: str):
-    """短编号 → (node, short_id_row)；不存在抛 404。"""
+    """短编号 → (node, short_id_row)；不存在抛 404。
+
+    共享 session（dev/e2e 用 scopefunc=常量做线程隔离）下，AiiDA ORM 节点的 DbModel
+    实例会被缓存进 identity map，跨请求后变为 detached，访问属性触发 expire 抛
+    InvalidRequestError。此处对该实例做 merge 回当前 session，确保重新 persistent。
+    """
     row = resolve(short_id, db)
     if row is None or row.aiida_pk is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=errors.err(errors.NOT_FOUND, "对象不存在"))
+    from aiida.manage.manager import get_manager
+
+    node = orm.load_node(row.aiida_pk)
     try:
-        return orm.load_node(row.aiida_pk), row
-    except Exception:  # noqa: BLE001
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=errors.err(errors.NOT_FOUND, "对象不存在"))
+        session = get_manager().get_profile_storage().get_session()
+        model = getattr(node.backend_entity, "model", None)
+        # detached 实例：merge 回 session（load=False 用现值，不重查）
+        if model is not None and model not in session:
+            node.backend_entity.model = session.merge(model, load=False)
+    except Exception:  # noqa: BLE001  读路径防御，不阻塞渲染
+        pass
+    return node, row
 
 
 _PROCESS_STATE_MAP = {

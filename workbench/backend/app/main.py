@@ -10,8 +10,8 @@ from .config import settings
 
 def create_app() -> FastAPI:
     app = FastAPI(
-        title="AiiDA Workbench",
-        description="AiiDA 实验室科研工作台 业务后端",
+        title="量子通信科研数据管理台",
+        description="量子通信科研数据管理台 业务后端",
         version="0.1.0",
     )
 

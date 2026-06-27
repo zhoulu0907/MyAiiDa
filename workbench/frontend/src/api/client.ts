@@ -27,7 +27,11 @@ http.interceptors.response.use(
   (r) => r,
   (err: AxiosError<{ detail?: { code: string; message: string } }>) => {
     if (err.response?.status === 401) {
+      // token 失效/缺失：清除并跳登录（避免 SPA 直接访问受保护页面时空转显示"资源不存在"）
       localStorage.removeItem(TOKEN_KEY)
+      if (!location.pathname.startsWith('/login')) {
+        location.href = '/login?redirect=' + encodeURIComponent(location.pathname + location.search)
+      }
     }
     return Promise.reject(err)
   },
@@ -63,6 +67,19 @@ export const api = {
   },
   async createProject(name: string, goal: string): Promise<ProjectSummary> {
     const { data } = await http.post('/projects', { name, goal })
+    return data
+  },
+  async projectDashboard(short_id: string): Promise<{
+    short_id: string
+    name: string
+    goal: string
+    status_counts: Record<string, number>
+    judgement_board: Record<string, number>
+    runs: { short_id: string; name: string; status: string; judgement: string; pk: number }[]
+    members: { user_id: number; role: string }[]
+    activity: { action: string; actor: string; at: string; reason: string }[]
+  }> {
+    const { data } = await http.get(`/projects/${short_id}`)
     return data
   },
 

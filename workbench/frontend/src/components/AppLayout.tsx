@@ -27,7 +27,7 @@ export function AppLayout() {
     <Layout style={{ minHeight: '100vh' }}>
       <Header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <Typography.Title level={4} style={{ color: '#fff', margin: 0 }}>
-          AiiDA 实验室科研工作台
+          量子通信科研数据管理台
         </Typography.Title>
         <Dropdown
           menu={{

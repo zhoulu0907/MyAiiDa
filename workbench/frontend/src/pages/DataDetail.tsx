@@ -1,20 +1,37 @@
 import { useEffect, useState } from 'react'
 import { Alert, Button, Card, Descriptions, Space, Spin, Tabs, Tag, Timeline, Typography, message } from 'antd'
-import { useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { api, extractError } from '../api/client'
 import { getRenderer } from '../renderers/registry'
 
 type Detail = Record<string, unknown> & { short_id: string; name: string; type: string; attributes?: Record<string, unknown> }
+type LinkRef = { label: string; type: string; node: { short_id: string | null; name?: string } }
+
+function refPath(shortId: string | null): string | null {
+  if (!shortId) return null
+  if (shortId.startsWith('RUN-')) return `/runs/${shortId}`
+  if (shortId.startsWith('DAT-')) return `/data/${shortId}`
+  if (shortId.startsWith('EXP-')) return `/experiments/${shortId}`
+  if (shortId.startsWith('GRP-')) return `/datasets`
+  return `/data/${shortId}`
+}
 
 export function DataDetail() {
   const { assetId } = useParams()
+  const nav = useNavigate()
   const [data, setData] = useState<Detail | null>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [lineage, setLineage] = useState<{ causal_chain: string[]; incoming: unknown[]; outgoing: unknown[] } | null>(null)
 
   useEffect(() => {
     if (!assetId) return
-    Promise.all([api.dataDetail(assetId), api.lineage(assetId).catch(() => null)])
+    setLoading(true); setError(''); setData(null); setLineage(null)
+    // dataDetail 失败必须单独 catch，否则会拖垮整个 Promise.all 并误显示"资源不存在"
+    Promise.all([
+      api.dataDetail(assetId).catch((e) => { setError(extractError(e)); return null as Detail | null }),
+      api.lineage(assetId).catch(() => null),
+    ])
       .then(([d, l]) => {
         setData(d)
         setLineage(l)
@@ -32,8 +49,17 @@ export function DataDetail() {
     }
   }
 
-  if (loading) return <Spin />
-  if (!data) return <Alert type="warning" message="资产不存在" />
+  if (loading) return <Spin style={{ padding: 40 }} />
+  if (!data)
+    return (
+      <Alert
+        type={error ? 'error' : 'warning'}
+        message={error ? '加载失败' : '资产不存在'}
+        description={error || `未找到短编号 ${assetId} 对应的数据资产`}
+        showIcon
+        action={<Button onClick={() => nav('/data')}>返回数据资产目录</Button>}
+      />
+    )
 
   return (
     <div>
@@ -69,13 +95,35 @@ export function DataDetail() {
             key: 'lineage',
             label: '来源与影响',
             children: (
-              <Card title="可读因果链">
-                {lineage && lineage.causal_chain.length > 0 ? (
-                  <Timeline items={lineage.causal_chain.map((c, i) => ({ key: i, children: c }))} />
-                ) : (
-                  <Typography.Text type="secondary">无上游来源（可能是导入或初始数据）</Typography.Text>
-                )}
-              </Card>
+              <div>
+                <Card title="可读因果链" size="small" style={{ marginBottom: 12 }}>
+                  {lineage && lineage.causal_chain.length > 0 ? (
+                    <Timeline items={lineage.causal_chain.map((c, i) => ({ key: i, children: c }))} />
+                  ) : (
+                    <Typography.Text type="secondary">无上游来源（可能是导入或初始数据）</Typography.Text>
+                  )}
+                </Card>
+                <Card title="来源（incoming · 点击跳转）" size="small" style={{ marginBottom: 12 }}>
+                  {(lineage?.incoming as LinkRef[] | undefined)?.length ? (
+                    <Space wrap>
+                      {(lineage!.incoming as LinkRef[]).map((l, i) => {
+                        const p = refPath(l.node.short_id)
+                        return <Tag key={i} color="blue" style={{ cursor: p ? 'pointer' : 'default' }} onClick={() => p && nav(p)}>{l.label} · {l.node.name || l.node.short_id} ({l.type})</Tag>
+                      })}
+                    </Space>
+                  ) : <Typography.Text type="secondary">无</Typography.Text>}
+                </Card>
+                <Card title="影响（outgoing · 点击跳转）" size="small">
+                  {(lineage?.outgoing as LinkRef[] | undefined)?.length ? (
+                    <Space wrap>
+                      {(lineage!.outgoing as LinkRef[]).map((l, i) => {
+                        const p = refPath(l.node.short_id)
+                        return <Tag key={i} color="purple" style={{ cursor: p ? 'pointer' : 'default' }} onClick={() => p && nav(p)}>{l.label} · {l.node.name || l.node.short_id} ({l.type})</Tag>
+                      })}
+                    </Space>
+                  ) : <Typography.Text type="secondary">无下游（可能是末端结果）</Typography.Text>}
+                </Card>
+              </div>
             ),
           },
           { key: 'files', label: '文件', children: <Card><Typography.Text type="secondary">repository 文件浏览与下载（短时授权）</Typography.Text></Card> },

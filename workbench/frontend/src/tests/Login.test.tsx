@@ -30,7 +30,7 @@ describe('Login page', () => {
         <Login />
       </MemoryRouter>,
     )
-    expect(container.textContent).toContain('AiiDA')
+    expect(container.textContent).toContain('量子通信')
     // AntD 对 CJK 文本会插入空格（"登 录"），用去空格断言
     expect(container.textContent!.replace(/\s/g, '')).toContain('登录')
   })

@@ -9,14 +9,29 @@ export function RunDetailPage() {
   const nav = useNavigate()
   const [run, setRun] = useState<RunDetail | null>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     if (!runId) return
-    api.runDetail(runId).then(setRun).finally(() => setLoading(false))
+    setLoading(true); setError(''); setRun(null)
+    api
+      .runDetail(runId)
+      .then(setRun)
+      .catch((e) => setError(extractError(e)))
+      .finally(() => setLoading(false))
   }, [runId])
 
   if (loading) return <Card loading />
-  if (!run) return <Alert type="warning" message="运行不存在" />
+  if (!run)
+    return (
+      <Alert
+        type={error ? 'error' : 'warning'}
+        message={error ? '加载失败' : '运行不存在'}
+        description={error || `未找到运行 ${runId}`}
+        showIcon
+        action={<Button onClick={() => nav('/data')}>返回数据资产目录</Button>}
+      />
+    )
 
   return (
     <div>
@@ -47,11 +62,17 @@ export function RunDetailPage() {
           <Card title="输入 / 输出" style={{ marginBottom: 16 }}>
             <Typography.Text strong>输入：</Typography.Text>
             <ul>
-              {run.inputs.length === 0 ? <li>无</li> : run.inputs.map((i) => (<li key={i.name}>{i.name} → {i.ref.type} {i.ref.short_id && <Tag color="blue">{i.ref.short_id}</Tag>}</li>))}
+              {run.inputs.length === 0 ? <li>无</li> : run.inputs.map((i) => {
+                const p = i.ref.short_id ? (i.ref.short_id.startsWith('RUN-') ? `/runs/${i.ref.short_id}` : `/data/${i.ref.short_id}`) : null
+                return <li key={i.name}>{i.name} → {i.ref.type} {i.ref.short_id && <Tag color="blue" style={{ cursor: p ? 'pointer' : 'default' }} onClick={() => p && nav(p)}>{i.ref.short_id}</Tag>}</li>
+              })}
             </ul>
             <Typography.Text strong>输出：</Typography.Text>
             <ul>
-              {run.outputs.length === 0 ? <li>无</li> : run.outputs.map((o) => (<li key={o.name}>{o.name} → {o.ref.type} {o.ref.short_id && <Tag color="blue" onClick={() => nav(`/data/${o.ref.short_id}`)} style={{ cursor: 'pointer' }}>{o.ref.short_id}</Tag>}</li>))}
+              {run.outputs.length === 0 ? <li>无</li> : run.outputs.map((o) => {
+                const p = o.ref.short_id ? (o.ref.short_id.startsWith('RUN-') ? `/runs/${o.ref.short_id}` : `/data/${o.ref.short_id}`) : null
+                return <li key={o.name}>{o.name} → {o.ref.type} {o.ref.short_id && <Tag color="green" style={{ cursor: p ? 'pointer' : 'default' }} onClick={() => p && nav(p)}>{o.ref.short_id}</Tag>}</li>
+              })}
             </ul>
           </Card>
         </Col>

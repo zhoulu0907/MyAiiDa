@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Button, Card, Col, List, Row, Spin, Tag, Typography } from 'antd'
+import { Button, Card, Col, List, Row, Spin, Tag, Typography, message } from 'antd'
 import { ExperimentOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
-import { api } from '../api/client'
+import { api, extractError } from '../api/client'
 import type { Template } from '../api/types'
 
 export function Templates() {
@@ -11,7 +11,7 @@ export function Templates() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    api.listTemplates().then((r) => setItems(r.items)).finally(() => setLoading(false))
+    api.listTemplates().then((r) => setItems(r.items)).catch((e) => message.error(extractError(e))).finally(() => setLoading(false))
   }, [])
 
   if (loading) return <Spin />

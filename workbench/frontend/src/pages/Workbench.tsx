@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Alert, Card, Col, Row, Spin, Statistic, Timeline, Typography } from 'antd'
-import { api } from '../api/client'
+import { Alert, Card, Col, Row, Spin, Statistic, Timeline, Typography, message } from 'antd'
+import { api, extractError } from '../api/client'
 
 interface Summary {
   todo: number
@@ -15,7 +15,7 @@ export function Workbench() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    api.workbenchSummary().then((d) => setData(d as unknown as Summary)).finally(() => setLoading(false))
+    api.workbenchSummary().then((d) => setData(d as unknown as Summary)).catch((e) => message.error(extractError(e))).finally(() => setLoading(false))
   }, [])
 
   if (loading) return <Spin />

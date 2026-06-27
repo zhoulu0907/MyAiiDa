@@ -1,4 +1,6 @@
-# 科研流程追溯 Provenance 服务 — 产品需求文档（PRD）
+# 科研流程追溯 Provenance 服务 — 产品需求文档（历史方案）
+
+> **方向说明（2026-06-27）**：本文描述的是一个与 aiida-core 零耦合的独立追溯服务，不能满足“以 AiiDA 为底座、完整使用其接口、面向实验室团队提供无代码业务闭环”的新目标。新前端产品方案以 [`files/FRONTEND_PRODUCT_DESIGN.md`](./FRONTEND_PRODUCT_DESIGN.md) 为准；本文仅作为现有 `provenance/` 子系统的实现依据保留，避免将两种架构混为一谈。
 
 > 版本：v1.0 ｜ 日期：2026-06-26 ｜ 依据：`files/Provenance.md`
 > 实现范围：**一期 MVP**（`Provenance.md` 第 16 节）

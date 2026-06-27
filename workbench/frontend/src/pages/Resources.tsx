@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Card, Col, Empty, Row, Spin, Tag, Typography } from 'antd'
-import { api } from '../api/client'
+import { Card, Col, Empty, Row, Spin, Tag, Typography, message } from 'antd'
+import { api, extractError } from '../api/client'
 
 interface Computer {
   name: string
@@ -18,6 +18,7 @@ export function Resources() {
     api
       .computers()
       .then((c) => setComputers(c.items as unknown as Computer[]))
+      .catch((e) => message.error(extractError(e)))
       .finally(() => setLoading(false))
   }, [])
 
