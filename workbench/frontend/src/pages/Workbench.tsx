@@ -5,9 +5,11 @@ import { api, extractError } from '../api/client'
 interface Summary {
   todo: number
   running: number
+  running_experiments?: number
+  running_tasks?: number
   failed: number
   pending_judgement: number
-  activity?: { action: string; actor: string; at: string; target: string }[]
+  activity?: { action: string; business_action?: string; actor: string; at: string; target: string }[]
 }
 
 // GAP-MVP §5.1：将 audit action 转为业务文案
@@ -39,8 +41,9 @@ export function Workbench() {
   if (loading) return <Spin />
   if (!data) return <Alert type="error" message="加载失败" />
 
-  // MVP：任务运行中占位（ResearchTask API 尚未集成）
-  const tasksRunning = 0
+  // 接真实 API 指标（running_experiments/running_tasks）
+  const runningExperiments = data.running_experiments ?? data.running ?? 0
+  const runningTasks = data.running_tasks ?? 0
 
   return (
     <div>
@@ -48,12 +51,12 @@ export function Workbench() {
       <Row gutter={16}>
         <Col span={6}>
           <Card>
-            <Statistic title="实验运行中" value={data.running} />
+            <Statistic title="实验运行中" value={runningExperiments} />
           </Card>
         </Col>
         <Col span={6}>
           <Card>
-            <Statistic title="任务运行中" value={tasksRunning} />
+            <Statistic title="任务运行中" value={runningTasks} />
           </Card>
         </Col>
         <Col span={6}>
@@ -74,7 +77,7 @@ export function Workbench() {
               key: i,
               children: (
                 <span>
-                  <strong>{a.actor}</strong> {actionToText(a.action, a.target)} · {new Date(a.at).toLocaleString()}
+                  <strong>{a.actor}</strong> {a.business_action || actionToText(a.action, a.target)} · {new Date(a.at).toLocaleString()}
                 </span>
               ),
             }))}
