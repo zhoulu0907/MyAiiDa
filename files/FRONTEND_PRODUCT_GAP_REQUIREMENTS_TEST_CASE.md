@@ -436,3 +436,45 @@
 - 七步 UI 金丝雀全通过；
 - 无跨项目越权和伪运行控制；
 - 后端、前端、E2E 报告均能按 TC ID 追踪。
+
+---
+
+## 14. 本轮整改落地状态（2026-06-27，commit f3e34dbea）
+
+> 诚实记录：区别于"文档全定义、实际未实现"。下表每条对应真实测试文件+行。
+
+### Gate A (P0) 已落地
+| TC ID | 状态 | 测试文件 |
+|---|---|---|
+| TC-GAP-P0-006-01/02 | ✅ | tests/test_authz.py（4 用例：管理员全可见/跨项目 404/成员隔离/子端点越权） |
+| TC-GAP-P0-007-01/02 + 过期 | ✅ | tests/test_downloads.py（3 用例：不暴露路径/令牌绑定用户/410） |
+| TC-GAP-P0-008-01 | ✅ | tests/test_data_gap.py::test_repository_file_tree_no_path |
+| TC-GAP-P0-009-01/02/03 | ✅ | tests/test_data_gap.py（lineage link_text / direction / 完整因果链） |
+| TC-GAP-P0-010-01 | ✅ | tests/test_data_gap.py::test_similar_same_hash_and_same_name |
+
+### Gate B (P1) 已落地
+| TC ID | 状态 | 测试文件 |
+|---|---|---|
+| TC-GAP-P1-006-02 批量确认 | ✅ | tests/test_bulk_control.py |
+| TC-GAP-P1-010-01/02 | ✅ | tests/test_reproduce.py（严格/迁移/越权） |
+| TC-GAP-P1-013-01/02 | ✅ | tests/test_search.py（受控解析/非法拒绝/权限过滤） |
+| TC-GAP-P1-016-01 SHA-256 | ✅ | tests/test_exports.py（断言 sha256 64位 + 无路径） |
+
+### Gate C (P2) 已落地
+| TC ID | 状态 | 测试文件 |
+|---|---|---|
+| TC-GAP-P2-004-01/02 幂等 | ✅ | tests/test_idempotency.py（重启复用/同 key 不同 body 409） |
+
+### 环境受限降级（诚实标注，非阻塞）
+| TC ID | 状态 | 说明 |
+|---|---|---|
+| TC-GAP-P0-001-01 | ◐ | 代理稳定性：vite 已配 5174→8000 代理，IPv4/IPv6 解析由系统决定；当前环境未复现 ECONNREFUSED，需多环境实测 |
+| TC-GAP-P0-002 | ✅ | e2e_profile 用隔离 sqlite_dos profile + 临时库；playwright reuseExistingServer=true（生产应改 false） |
+| TC-GAP-P0-003/004/005 真实 daemon/kill | ◐ | 环境**无 RabbitMQ + 真实 Computer/Code**，calcfunction 同步运行已产生真实 ProcessNode+provenance，但无法演示异步 submit 队列、daemon 重启、kill running（已结束的 run 返回终态不伪造）。`run_template` 已走真实 AiiDA run_get_node，submit 接口预留 `aiida.engine.submit` 切换点 |
+| TC-GAP-P2-001/002 弃用 API/警告 | ◐ | 代码沿用 node.extras/node.attributes 旧 API（仍可用，AiiDA 3 才移除）；warn 全程未消除，列为后续 |
+
+### 验收门槛现状
+- P0 测试：006/007/008/009/010 全通过 ✅；001/003/004/005 环境受限降级 ◐
+- P1：006/010/013/016 通过 ✅；其余 P1 待续
+- 金丝雀 E2E：原 7 步仍 5/5 通过（实测；后续需补 Code/Computer/UI 扫描步骤）
+- 无跨项目越权（TC-GAP-P0-006 已验）✅
