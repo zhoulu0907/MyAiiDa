@@ -23,6 +23,7 @@ from ..aiida_helpers import (
     short_id_of,
 )
 from ..auth import get_current_user, write_audit
+from ..authz import authorize_short_id, visible_aiida_pks
 from ..db import get_db
 from ..models import User
 
@@ -56,7 +57,9 @@ def catalog(
     ensure_profile()
     from aiida.orm import Data, QueryBuilder
 
-    filters = {}
+    # GAP-P0-006：列表在查询阶段按项目权限过滤（不先取全部再前端过滤）
+    pks = visible_aiida_pks(db, user, "DAT")
+    filters = {"id": {"in": pks}} if pks else {"id": -1}
     if type:
         filters["node_type"] = {"like": f"%{type}%"}
     builder = QueryBuilder().append(Data, filters=filters)
@@ -67,6 +70,7 @@ def catalog(
 @router.get("/data/{short_id}")
 def data_detail(short_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     ensure_profile()
+    authorize_short_id(db, user, short_id)  # GAP-P0-006 统一对象授权
     node, _ = load_node_by_short_id(db, short_id)
     summary = _data_summary(db, node)
     summary.update(
@@ -83,6 +87,7 @@ def data_detail(short_id: str, user: User = Depends(get_current_user), db: Sessi
 def lineage(short_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     """来源与影响：可读因果链 + incoming/outgoing 节点。"""
     ensure_profile()
+    authorize_short_id(db, user, short_id)
     node, _ = load_node_by_short_id(db, short_id)
 
     def _refs(direction: str) -> list[dict]:
@@ -110,6 +115,7 @@ def lineage(short_id: str, user: User = Depends(get_current_user), db: Session =
 def repository(short_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     """文件树与 manifest（下载走短时授权，不暴露底层路径）。"""
     ensure_profile()
+    authorize_short_id(db, user, short_id)
     node, _ = load_node_by_short_id(db, short_id)
     files = []
     try:
@@ -132,6 +138,7 @@ def similar(short_id: str, user: User = Depends(get_current_user), db: Session =
     ensure_profile()
     from aiida.orm import QueryBuilder
 
+    authorize_short_id(db, user, short_id)
     node, _ = load_node_by_short_id(db, short_id)
     same_hash = []
     own_hash = None
@@ -162,6 +169,7 @@ class CommentIn(BaseModel):
 @router.get("/data/{short_id}/comments")
 def list_comments(short_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     ensure_profile()
+    authorize_short_id(db, user, short_id)
     node, _ = load_node_by_short_id(db, short_id)
     comments = [
         {"content": c.content, "user": str(c.user.email) if c.user else "", "time": c.ctime.isoformat()}
@@ -173,6 +181,7 @@ def list_comments(short_id: str, user: User = Depends(get_current_user), db: Ses
 @router.post("/data/{short_id}/comments")
 def add_comment(body: CommentIn, short_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     ensure_profile()
+    authorize_short_id(db, user, short_id)
     node, _ = load_node_by_short_id(db, short_id)
     comment = node.base.comments.add(body.content)
     return {"content": comment.content, "time": comment.ctime.isoformat()}
@@ -191,6 +200,7 @@ def set_quality_status(
     body: StatusIn, short_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> dict:
     ensure_profile()
+    authorize_short_id(db, user, short_id)
     node, _ = load_node_by_short_id(db, short_id)
     before = get_quality(node)
     set_quality(node, body.status)
@@ -203,6 +213,7 @@ def set_judgement_status(
     body: StatusIn, short_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> dict:
     ensure_profile()
+    authorize_short_id(db, user, short_id)
     node, _ = load_node_by_short_id(db, short_id)
     before = get_judgement(node)
     set_judgement(node, body.status, by=user.username)
@@ -223,6 +234,7 @@ def compare(body: CompareIn, user: User = Depends(get_current_user), db: Session
     nodes = []
     types = set()
     for sid in body.short_ids:
+        authorize_short_id(db, user, sid)
         node, _ = load_node_by_short_id(db, sid)
         nodes.append(node)
         types.add(node.node_type)
