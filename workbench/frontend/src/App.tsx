@@ -13,6 +13,7 @@ import { DataCatalog } from './pages/DataCatalog'
 import { DataDetail } from './pages/DataDetail'
 import { ImportCenter } from './pages/ImportCenter'
 import { Compare } from './pages/Compare'
+import { Datasets } from './pages/Datasets'
 import { Resources } from './pages/Resources'
 import { ArchiveExport } from './pages/ArchiveExport'
 
@@ -45,6 +46,7 @@ export default function App() {
         <Route path="runs/:runId" element={<RunDetailPage />} />
         <Route path="data" element={<DataCatalog />} />
         <Route path="data/:assetId" element={<DataDetail />} />
+        <Route path="datasets" element={<Datasets />} />
         <Route path="imports" element={<ImportCenter />} />
         <Route path="compare" element={<Compare />} />
         <Route path="resources" element={<Resources />} />

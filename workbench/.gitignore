@@ -17,6 +17,7 @@ dist/
 coverage/
 playwright-report/
 test-results/
+*.tsbuildinfo
 
 # 环境与机密
 .env

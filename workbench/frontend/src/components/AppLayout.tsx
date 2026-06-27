@@ -10,6 +10,7 @@ const menuItems = [
   { key: '/projects', label: '项目' },
   { key: '/templates', label: '方案库' },
   { key: '/data', label: '数据资产' },
+  { key: '/datasets', label: '数据集' },
   { key: '/imports', label: '导入中心' },
   { key: '/compare', label: '结果对比' },
   { key: '/resources', label: '资源中心' },

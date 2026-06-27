@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Alert, Button, Card, Descriptions, Space, Spin, Tabs, Tag, Timeline, Typography, message } from 'antd'
 import { useParams } from 'react-router-dom'
 import { api, extractError } from '../api/client'
+import { getRenderer } from '../renderers/registry'
 
 type Detail = Record<string, unknown> & { short_id: string; name: string; type: string; attributes?: Record<string, unknown> }
 
@@ -56,7 +57,14 @@ export function DataDetail() {
               </Descriptions>
             ),
           },
-          { key: 'preview', label: '预览', children: <Card><Typography.Text type="secondary">[{data.type}] 专用 renderer（MVP 通用视图）</Typography.Text></Card> },
+          {
+            key: 'preview',
+            label: '预览',
+            children: (() => {
+              const R = getRenderer(String(data.node_type))
+              return <R node={{ node_type: String(data.node_type), attributes: data.attributes as Record<string, unknown> | undefined, label: data.name }} shortId={data.short_id} />
+            })(),
+          },
           {
             key: 'lineage',
             label: '来源与影响',
