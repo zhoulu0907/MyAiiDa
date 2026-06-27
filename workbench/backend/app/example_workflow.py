@@ -11,36 +11,37 @@ from __future__ import annotations
 
 import numpy as np
 from aiida import orm
-from aiida.engine import calcfunction
+from aiida.engine import ExitCode, calcfunction
 
 
 @calcfunction
-def relax_structure(structure: orm.StructureData, parameters: orm.Dict) -> orm.StructureData:
+def relax_structure(structure: orm.StructureData, parameters: orm.Dict):
     """结构弛豫占位：返回结构的一个新副本（代表弛豫后结构 v1）。
 
     parameters 可含 "scale" 对晶胞做缩放，以体现真实变化。
+    返回具名 dict 以固定输出链接标签。
     """
     scaled = float(parameters.get_dict().get("scale", 1.0))
     clone = structure.clone()
     if scaled != 1.0:
         clone.set_cell(np.array(clone.cell) * scaled)
-    return clone
+    return {"relaxed_structure": clone}
 
 
 @calcfunction
-def compute_bands(relaxed_structure: orm.StructureData, parameters: orm.Dict) -> orm.BandsData:
+def compute_bands(relaxed_structure: orm.StructureData, parameters: orm.Dict):
     """能带计算占位：生成一个简单 BandsData。
 
-    parameters 含 "fail": true 时抛出异常，用于演示失败诊断（金丝雀验收第 3 步）。
+    parameters 含 "fail": true 时以 ExitCode 优雅失败（不抛异常，节点正常记录为 failed，
+    exit_status=307），用于演示失败诊断（金丝雀验收第 3 步）。
     """
     params = parameters.get_dict()
     if params.get("fail"):
-        msg = "能带计算失败：演示用人为异常（exit-equivalent）"
-        raise RuntimeError(msg)
+        return ExitCode(307, "能带计算失败：演示用人为异常（exit-equivalent）")
 
     kpoints = np.array([[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [0.5, 0.5, 0.0], [0.5, 0.5, 0.5]])
     bands = orm.BandsData()
     bands.set_kpoints(kpoints)
     nbands = int(params.get("nbands", 3))
     bands.set_bands(np.arange(1, nbands + 1) * np.ones((len(kpoints), nbands)))
-    return bands
+    return {"bands": bands}

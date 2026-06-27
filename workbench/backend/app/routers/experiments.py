@@ -1,0 +1,140 @@
+"""实验提交路由：预检、参数扫描矩阵、提交。PRD §6.6/§8.2，用例 TC-EXP-01..08。"""
+
+from __future__ import annotations
+
+import itertools
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from .. import errors
+from ..aiida_client import ensure_profile
+from ..aiida_helpers import load_node_by_short_id
+from ..auth import get_current_user, user_can_access_project, write_audit
+from ..db import get_db
+from ..models import Project, User
+from ..shortid import register, resolve
+from ..templates_registry import get_template, run_template
+
+router = APIRouter(tags=["experiments"])
+
+
+class ExperimentInput(BaseModel):
+    template_id: str
+    project_short_id: str
+    data_inputs: dict[str, str] = {}  # 端口名 -> 数据资产短编号
+    parameters: dict[str, Any] = {}  # 可能含列表值用于扫描
+    name: str = ""
+
+
+def _expand_matrix(parameters: dict) -> list[dict]:
+    """参数扫描：值为列表则做笛卡尔积，单值保持。"""
+    keys = list(parameters.keys())
+    value_lists = []
+    for k in keys:
+        v = parameters[k]
+        value_lists.append(v if isinstance(v, list) else [v])
+    combos = []
+    for combo in itertools.product(*value_lists):
+        combos.append(dict(zip(keys, combo, strict=False)))
+    return combos or [{}]
+
+
+def _load_project(db: Session, short_id: str, user: User) -> Project:
+    project = db.query(Project).filter(Project.short_id == short_id).first()
+    if project is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=errors.err(errors.NOT_FOUND, "项目不存在"))
+    if not user_can_access_project(db, user, project.id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=errors.err(errors.AUTH_FORBIDDEN, "无权访问该项目"))
+    return project
+
+
+def _resolve_data_inputs(data_inputs: dict[str, str], db: Session) -> dict:
+    """端口名 -> aiida 节点；缺失抛预检错误。"""
+    resolved = {}
+    for port_name, short_id in data_inputs.items():
+        row = resolve(short_id, db)
+        if row is None or row.aiida_pk is None:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                detail=errors.err(errors.PREFLIGHT_INPUT_INCOMPLETE, f"输入数据不存在: {short_id}"),
+            )
+        from aiida import orm
+
+        resolved[port_name] = orm.load_node(row.aiida_pk)
+    return resolved
+
+
+@router.post("/experiments/preflight")
+def preflight(body: ExperimentInput, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    ensure_profile()
+    template = get_template(body.template_id)
+    if template is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=errors.err(errors.NOT_FOUND, "方案不存在"))
+    _load_project(db, body.project_short_id, user)
+    _resolve_data_inputs(body.data_inputs, db)  # 缺失会抛 PREFLIGHT_INPUT_INCOMPLETE
+    matrix = _expand_matrix(body.parameters)
+    return {
+        "pass": True,
+        "template_id": body.template_id,
+        "estimated_runs": len(matrix),
+        "matrix": matrix,
+        "cost": template["estimated_cost"],
+        "summary": f"将运行 {len(matrix)} 次 {template['name']}",
+    }
+
+
+@router.post("/experiments")
+def submit_experiment(
+    body: ExperimentInput,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    ensure_profile()
+    # 幂等：同一 Idempotency-Key 复用（MVP 用内存缓存）
+    idem_key = request.headers.get("idempotency-key")
+    if idem_key and idem_key in _SUBMIT_CACHE:
+        return _SUBMIT_CACHE[idem_key]
+
+    template = get_template(body.template_id)
+    if template is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=errors.err(errors.NOT_FOUND, "方案不存在"))
+    project = _load_project(db, body.project_short_id, user)
+    data_nodes = _resolve_data_inputs(body.data_inputs, db)
+    matrix = _expand_matrix(body.parameters)
+
+    from aiida.orm import Group, QueryBuilder
+
+    exp_short = register("EXP", db, project_id=project.id)
+    batch_group = Group(label=f"batch-{exp_short}")
+    batch_group.store()
+    batch_group.base.extras.set(
+        "workbench", {"kind": "batch", "exp_short_id": exp_short, "project_id": project.id, "template": template["id"]}
+    )
+
+    project_group_row = QueryBuilder().append(Group, filters={"label": project.aiida_group_label}).first()
+    project_group = project_group_row[0] if project_group_row else None
+
+    runs = []
+    for idx, combo in enumerate(matrix):
+        run_inputs = dict(data_nodes)
+        run_inputs["parameters"] = combo
+        outputs, node = run_template(template["id"], run_inputs)
+        run_short = register("RUN", db, aiida_pk=node.pk, aiida_uuid=str(node.uuid), project_id=project.id)
+        node.label = f"{template['name']} #{idx + 1}"
+        batch_group.add_nodes(node)
+        if project_group is not None:
+            project_group.add_nodes(node)
+        runs.append({"short_id": run_short, "name": node.label, "pk": node.pk, "exit_status": node.exit_status})
+
+    write_audit(db, user, "experiment.submit", "experiment", exp_short, after={"runs": len(runs)})
+    result = {"batch_short_id": exp_short, "template": template["id"], "runs": runs, "count": len(runs)}
+    if idem_key:
+        _SUBMIT_CACHE[idem_key] = result
+    return result
+
+
+_SUBMIT_CACHE: dict[str, dict] = {}
