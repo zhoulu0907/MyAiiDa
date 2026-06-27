@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Card, Descriptions, Space, Spin, Tabs, Tag, Timeline, Typography, message } from 'antd'
+import { Alert, Button, Card, Descriptions, Space, Spin, Table, Tabs, Tag, Timeline, Typography, message } from 'antd'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api, extractError } from '../api/client'
 import { getRenderer } from '../renderers/registry'
 
 type Detail = Record<string, unknown> & { short_id: string; name: string; type: string; attributes?: Record<string, unknown> }
-type LinkRef = { label: string; type: string; node: { short_id: string | null; name?: string } }
+type LinkRef = { label: string; type: string; link_text?: string; node: { short_id: string | null; name?: string } }
+type RepoFile = { name: string; size: number; mime: string; hash: string; download: { endpoint: string; file_key: string } }
+type Similar = { same_hash: { short_id: string; name: string }[]; same_name: { short_id: string; name: string }[]; series: unknown[]; cache_source: unknown[]; note?: string }
 
 function refPath(shortId: string | null): string | null {
   if (!shortId) return null
@@ -22,19 +24,25 @@ export function DataDetail() {
   const [data, setData] = useState<Detail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [lineage, setLineage] = useState<{ causal_chain: string[]; incoming: unknown[]; outgoing: unknown[] } | null>(null)
+  const [lineage, setLineage] = useState<{ causal_chain: string[]; incoming: LinkRef[]; outgoing: LinkRef[] } | null>(null)
+  const [repo, setRepo] = useState<RepoFile[] | null>(null)
+  const [similar, setSimilar] = useState<Similar | null>(null)
 
   useEffect(() => {
     if (!assetId) return
-    setLoading(true); setError(''); setData(null); setLineage(null)
+    setLoading(true); setError(''); setData(null); setLineage(null); setRepo(null); setSimilar(null)
     // dataDetail 失败必须单独 catch，否则会拖垮整个 Promise.all 并误显示"资源不存在"
     Promise.all([
       api.dataDetail(assetId).catch((e) => { setError(extractError(e)); return null as Detail | null }),
       api.lineage(assetId).catch(() => null),
+      api.repository(assetId).catch(() => null),
+      api.similar(assetId).catch(() => null),
     ])
-      .then(([d, l]) => {
+      .then(([d, l, r, s]) => {
         setData(d)
-        setLineage(l)
+        setLineage(l as typeof lineage)
+        setRepo((r as { files: RepoFile[] } | null)?.files ?? null)
+        setSimilar(s as Similar | null)
       })
       .finally(() => setLoading(false))
   }, [assetId])
@@ -108,7 +116,7 @@ export function DataDetail() {
                     <Space wrap>
                       {(lineage!.incoming as LinkRef[]).map((l, i) => {
                         const p = refPath(l.node.short_id)
-                        return <Tag key={i} color="blue" style={{ cursor: p ? 'pointer' : 'default' }} onClick={() => p && nav(p)}>{l.label} · {l.node.name || l.node.short_id} ({l.type})</Tag>
+                        return <Tag key={i} color="blue" style={{ cursor: p ? 'pointer' : 'default' }} onClick={() => p && nav(p)}>{l.label} · {l.node.name || l.node.short_id} · <Typography.Text type="secondary">{l.link_text || l.type}</Typography.Text></Tag>
                       })}
                     </Space>
                   ) : <Typography.Text type="secondary">无</Typography.Text>}
@@ -118,7 +126,7 @@ export function DataDetail() {
                     <Space wrap>
                       {(lineage!.outgoing as LinkRef[]).map((l, i) => {
                         const p = refPath(l.node.short_id)
-                        return <Tag key={i} color="purple" style={{ cursor: p ? 'pointer' : 'default' }} onClick={() => p && nav(p)}>{l.label} · {l.node.name || l.node.short_id} ({l.type})</Tag>
+                        return <Tag key={i} color="purple" style={{ cursor: p ? 'pointer' : 'default' }} onClick={() => p && nav(p)}>{l.label} · {l.node.name || l.node.short_id} · <Typography.Text type="secondary">{l.link_text || l.type}</Typography.Text></Tag>
                       })}
                     </Space>
                   ) : <Typography.Text type="secondary">无下游（可能是末端结果）</Typography.Text>}
@@ -126,8 +134,41 @@ export function DataDetail() {
               </div>
             ),
           },
-          { key: 'files', label: '文件', children: <Card><Typography.Text type="secondary">repository 文件浏览与下载（短时授权）</Typography.Text></Card> },
-          { key: 'similar', label: '版本与相似项', children: <Card><Typography.Text type="secondary">同 hash / 同系列修订</Typography.Text></Card> },
+          { key: 'files', label: '文件', children: (
+            <Card title="Repository 文件">
+              {repo && repo.length > 0 ? (
+                <Table rowKey="name" size="small" pagination={false} dataSource={repo} columns={[
+                  { title: '文件名', dataIndex: 'name' },
+                  { title: '大小', dataIndex: 'size', render: (v: number) => `${v} B` },
+                  { title: 'MIME', dataIndex: 'mime' },
+                  { title: 'SHA-256', dataIndex: 'hash', render: (v: string) => <Typography.Text code style={{ fontSize: 11 }}>{v.slice(0, 16)}…</Typography.Text> },
+                  { title: '下载', render: (_: unknown, r: RepoFile) => (
+                    <Button size="small" onClick={async () => {
+                      try {
+                        const dl = await api.createDownload(data.short_id, r.download.file_key)
+                        window.open(`/api/workbench/downloads/${dl.download_id}`, '_blank')
+                      } catch (e) { message.error(extractError(e)) }
+                    }}>下载</Button>
+                  ) },
+                ]} />
+              ) : <Typography.Text type="secondary">该资产无 repository 文件内容</Typography.Text>}
+            </Card>
+          ) },
+          { key: 'similar', label: '版本与相似项', children: (
+            <div>
+              <Card title="相同内容 (same_hash)" size="small" style={{ marginBottom: 12 }}>
+                {similar && similar.same_hash.length > 0 ? (
+                  <Space wrap>{similar.same_hash.map((s, i) => <Tag key={i} color="blue" style={{ cursor: 'pointer' }} onClick={() => nav(`/data/${s.short_id}`)}>{s.name} ({s.short_id})</Tag>)}</Space>
+                ) : <Typography.Text type="secondary">无</Typography.Text>}
+              </Card>
+              <Card title="同名不同内容 (same_name)" size="small" style={{ marginBottom: 12 }}>
+                {similar && similar.same_name.length > 0 ? (
+                  <Space wrap>{similar.same_name.map((s, i) => <Tag key={i} color="orange" style={{ cursor: 'pointer' }} onClick={() => nav(`/data/${s.short_id}`)}>{s.name} ({s.short_id})</Tag>)}</Space>
+                ) : <Typography.Text type="secondary">无</Typography.Text>}
+              </Card>
+              {similar?.note && <Alert type="info" message={similar.note} showIcon style={{ marginTop: 8 }} />}
+            </div>
+          ) },
           {
             key: 'governance',
             label: '讨论与治理',

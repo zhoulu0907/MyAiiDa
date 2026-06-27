@@ -147,8 +147,20 @@ export const api = {
     const { data } = await http.put(`/data/${shortId}/judgement`, { status })
     return data
   },
-  async lineage(shortId: string): Promise<{ causal_chain: string[]; incoming: { label: string; type: string; node: { short_id: string } }[]; outgoing: { label: string; type: string; node: { short_id: string } }[] }> {
+  async lineage(shortId: string): Promise<{ causal_chain: string[]; incoming: { label: string; type: string; link_text?: string; node: { short_id: string } }[]; outgoing: { label: string; type: string; link_text?: string; node: { short_id: string } }[] }> {
     const { data } = await http.get(`/data/${shortId}/lineage`)
+    return data
+  },
+  async repository(shortId: string): Promise<{ short_id: string; files: { name: string; size: number; mime: string; hash: string; download: { endpoint: string; file_key: string } }[]; count: number }> {
+    const { data } = await http.get(`/data/${shortId}/repository`)
+    return data
+  },
+  async similar(shortId: string): Promise<{ same_hash: { short_id: string; name: string }[]; same_name: { short_id: string; name: string }[]; series: unknown[]; cache_source: unknown[]; note?: string }> {
+    const { data } = await http.get(`/data/${shortId}/similar`)
+    return data
+  },
+  async createDownload(shortId: string, file_key: string): Promise<{ download_id: string; expires_in: number }> {
+    const { data } = await http.post(`/data/${shortId}/downloads`, { file_key, kind: 'repository' })
     return data
   },
   async compare(shortIds: string[]): Promise<{ compatible: boolean; items: Record<string, unknown>[] }> {
