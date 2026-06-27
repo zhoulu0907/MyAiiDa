@@ -25,8 +25,8 @@ router = APIRouter(tags=["imports"])
 def _candidate_types(filename: str) -> list[str]:
     """按扩展名给候选类型（置信度由高到低）；扩展名仅作候选，不决定类型。"""
     suffix = Path(filename).suffix.lower()
-    if suffix == ".cif":
-        return ["CifData", "SinglefileData"]
+    if suffix in (".cif", ".xyz", ".poscar", ".vasp"):
+        return ["StructureData", "CifData", "SinglefileData"]
     return ["SinglefileData"]
 
 
@@ -91,7 +91,16 @@ def import_data(
         tmp_path = tmp.name
 
     try:
-        if chosen == "CifData":
+        if chosen == "StructureData":
+            try:
+                from ase.io import read as ase_read
+
+                atoms = ase_read(tmp_path)
+                node = orm.StructureData(ase=atoms)
+            except Exception:  # noqa: BLE001  解析失败降级 SinglefileData
+                node = orm.SinglefileData(file=tmp_path)
+                chosen = "SinglefileData"
+        elif chosen == "CifData":
             try:
                 node = orm.CifData(file=tmp_path)
             except Exception:  # noqa: BLE001  解析失败降级

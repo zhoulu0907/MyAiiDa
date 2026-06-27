@@ -16,7 +16,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'cd ../backend && PYTHONPATH=. ../../.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000',
+      command: 'cd ../backend && PYTHONPATH=. ../../.venv/bin/python -m e2e_profile',
       port: 8000,
       timeout: 60_000,
       reuseExistingServer: true,
