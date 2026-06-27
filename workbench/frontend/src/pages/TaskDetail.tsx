@@ -1,0 +1,242 @@
+import { useEffect, useState } from 'react'
+import { Alert, Button, Card, Descriptions, Input, Modal, Progress, Space, Spin, Table, Tabs, Tag, Timeline, Typography, message } from 'antd'
+import { ArrowLeftOutlined, CheckCircleOutlined, ExperimentOutlined, PlayCircleOutlined } from '@ant-design/icons'
+import { useNavigate } from 'react-router-dom'
+import { taskApi } from '../api/research-tasks'
+import { extractError } from '../api/client'
+import type { TaskDetail as TaskDetailT, ReplayEvent, TaskResults, ValidationResult } from '../api/research-tasks'
+
+const STATUS_COLOR: Record<string, string> = {
+  草稿: 'default', 待执行: 'blue', 运行中: 'processing', 已完成: 'success', 异常: 'error', 人工确认中: 'warning', 未开始: 'default',
+}
+
+const EVENT_COLOR: Record<string, string> = {
+  'task.started': 'green',
+  'stage.entered': 'blue',
+  'stage.completed': 'gray',
+  'node.state_change': 'blue',
+  'task.completed': 'gold',
+}
+
+function eventText(e: ReplayEvent): string {
+  switch (e.event) {
+    case 'task.started': return `任务创建：${e.name}（${e.short_id}）`
+    case 'stage.entered': return `进入阶段：${e.name}（第 ${Number(e.order) + 1} 阶段）`
+    case 'stage.completed': return `阶段 ${e.short_id} 完成，状态：${e.status}`
+    case 'node.state_change':
+      return `节点 ${e.name}（${e.short_id}）状态变更：${e.from} → ${e.to}`
+    case 'task.completed': return `任务 ${e.short_id} 结束，状态：${e.status}`
+    default: return `${e.event}`
+  }
+}
+
+export function TaskDetail({ shortId, onBack }: { shortId: string; onBack: () => void }) {
+  const nav = useNavigate()
+  const [detail, setDetail] = useState<TaskDetailT | null>(null)
+  const [replay, setReplay] = useState<{ events: ReplayEvent[] } | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [err, setErr] = useState('')
+  const [validating, setValidating] = useState(false)
+  const [starting, setStarting] = useState(false)
+  const [bindNode, setBindNode] = useState<string | null>(null)
+  const [bindExpId, setBindExpId] = useState('')
+  // 预加载结果，用于节点→实验短编号映射（详情接口的 node 仅含 experiment_id 数字）
+  const [results, setResults] = useState<TaskResults | null>(null)
+  const expShortByNode: Record<string, string> = {}
+  results?.node_results.forEach((r) => { if (r.experiment_short_id) expShortByNode[r.node_short_id] = r.experiment_short_id })
+
+  const loadDetail = () => {
+    setLoading(true); setErr('')
+    taskApi.detail(shortId)
+      .then((d) => setDetail(d))
+      .catch((e) => setErr(extractError(e)))
+      .finally(() => setLoading(false))
+  }
+  useEffect(() => {
+    loadDetail()
+    taskApi.results(shortId).then(setResults).catch(() => {})
+    taskApi.replay(shortId).then(setReplay).catch(() => {})
+  }, [shortId])
+
+  function runValidate() {
+    setValidating(true)
+    taskApi.validate(shortId)
+      .then((r: ValidationResult) => {
+        if (r.valid) message.success('校验通过')
+        else Modal.warning({ title: '校验未通过', content: r.errors.map((x) => <div key={x}>{x}</div>) })
+      })
+      .catch((e) => message.error(extractError(e)))
+      .finally(() => setValidating(false))
+  }
+
+  function runStart() {
+    setStarting(true)
+    taskApi.start(shortId)
+      .then((r) => {
+        message.success(`任务已启动，状态：${r.status}`)
+        loadDetail()
+      })
+      .catch((e) => message.error(extractError(e)))
+      .finally(() => setStarting(false))
+  }
+
+  function doBind() {
+    if (!bindNode || !bindExpId.trim()) return
+    taskApi.bindExperiment(shortId, bindNode, bindExpId.trim())
+      .then(() => {
+        message.success('实验已绑定'); setBindNode(null); setBindExpId('')
+        loadDetail()
+        taskApi.results(shortId).then(setResults).catch(() => {})
+      })
+      .catch((e) => message.error(extractError(e)))
+  }
+
+  if (loading) return <Spin style={{ padding: 40 }} />
+  if (err || !detail) return <Alert type="error" message={err || '任务不存在'} action={<Button onClick={onBack}>返回</Button>} />
+
+  const progress = detail.node_count > 0 ? Math.round((detail.completed_count / detail.node_count) * 100) : 0
+  const canStart = detail.status === '草稿' || detail.status === '待执行'
+
+  return (
+    <div>
+      <Button icon={<ArrowLeftOutlined />} type="link" onClick={onBack} style={{ paddingLeft: 0 }}>返回任务列表</Button>
+      <Space style={{ marginBottom: 16 }}>
+        <Typography.Title level={3} style={{ margin: 0 }}>
+          {detail.name} <Tag color="blue">{detail.short_id}</Tag>
+        </Typography.Title>
+        <Space>
+          <Button icon={<CheckCircleOutlined />} onClick={runValidate} loading={validating}>校验</Button>
+          <Button type="primary" icon={<PlayCircleOutlined />} onClick={runStart} loading={starting} disabled={!canStart}>启动</Button>
+        </Space>
+      </Space>
+
+      <Tabs
+        defaultActiveKey="overview"
+        items={[
+          {
+            key: 'overview',
+            label: '概览',
+            children: (
+              <Space direction="vertical" style={{ width: '100%' }}>
+                <Card size="small">
+                  <Descriptions column={2} bordered size="small">
+                    <Descriptions.Item label="任务类型">{detail.task_type || '-'}</Descriptions.Item>
+                    <Descriptions.Item label="状态"><Tag color={STATUS_COLOR[detail.status] || 'default'}>{detail.status}</Tag></Descriptions.Item>
+                    <Descriptions.Item label="模板">{detail.template_id || '-'}</Descriptions.Item>
+                    <Descriptions.Item label="创建人">{detail.owner || '-'}</Descriptions.Item>
+                    <Descriptions.Item label="创建时间">{new Date(detail.created_at).toLocaleString()}</Descriptions.Item>
+                    <Descriptions.Item label="目标" span={2}>{detail.objective || '-'}</Descriptions.Item>
+                  </Descriptions>
+                </Card>
+                <Card size="small" title="进度">
+                  <Progress percent={progress} status={detail.failed_count > 0 ? 'exception' : detail.status === '已完成' ? 'success' : 'active'} />
+                  <Space>
+                    <Tag>节点 {detail.node_count}</Tag>
+                    <Tag color="success">已完成 {detail.completed_count}</Tag>
+                    <Tag color="error">异常 {detail.failed_count}</Tag>
+                  </Space>
+                </Card>
+              </Space>
+            ),
+          },
+          {
+            key: 'nodes',
+            label: '阶段节点',
+            children: detail.stages.length === 0 ? (
+              <Typography.Text type="secondary">暂无阶段节点</Typography.Text>
+            ) : (
+              <Space direction="vertical" style={{ width: '100%' }}>
+                {detail.stages.map((stg) => (
+                  <Card
+                    key={stg.short_id}
+                    size="small"
+                    title={<Space>第 {stg.order + 1} 阶段：{stg.name} <Tag color={STATUS_COLOR[stg.status] || 'default'}>{stg.status}</Tag></Space>}
+                  >
+                    <Table
+                      rowKey="short_id" size="small" pagination={false}
+                      dataSource={stg.nodes}
+                      columns={[
+                        { title: '节点', dataIndex: 'short_id', width: 110, render: (v) => <Tag color="purple">{v}</Tag> },
+                        { title: '名称', dataIndex: 'name' },
+                        { title: '类型', dataIndex: 'node_type', width: 100 },
+                        {
+                          title: '状态', dataIndex: 'status', width: 110,
+                          render: (v: string) => <Tag color={STATUS_COLOR[v] || 'default'}>{v}</Tag>,
+                        },
+                        { title: '前置', dataIndex: 'predecessor_ids', width: 90, render: (v: number[]) => v.length ? v.join(',') : '-' },
+                        {
+                          title: '绑定实验', width: 200,
+                          render: (_, n) => {
+                            if (n.bound_experiment_id == null) {
+                              return (
+                                <Button size="small" type="link" icon={<ExperimentOutlined />} onClick={() => setBindNode(n.short_id)}>
+                                  绑定实验
+                                </Button>
+                              )
+                            }
+                            const expShort = expShortByNode[n.short_id]
+                            return expShort
+                              ? <a onClick={() => nav(`/experiments/${expShort}`)}>查看实验 {expShort} →</a>
+                              : <span>已绑定 #{n.bound_experiment_id}</span>
+                          },
+                        },
+                      ]}
+                    />
+                  </Card>
+                ))}
+              </Space>
+            ),
+          },
+          {
+            key: 'replay',
+            label: '回放',
+            children: (
+              <Card size="small">
+                {!replay ? <Spin /> : replay.events.length === 0 ? (
+                  <Typography.Text type="secondary">暂无事件</Typography.Text>
+                ) : (
+                  <Timeline items={replay.events.map((e, i) => ({ key: i, color: EVENT_COLOR[e.event] || 'gray', children: eventText(e) }))} />
+                )}
+              </Card>
+            ),
+          },
+          {
+            key: 'results',
+            label: '结果',
+            children: (
+              <Card size="small">
+                {!results ? <Spin /> : (
+                  <Table
+                      rowKey="node_short_id" size="small" pagination={false}
+                      dataSource={results.node_results}
+                      columns={[
+                        { title: '节点', dataIndex: 'node_short_id', width: 110, render: (v) => <Tag color="purple">{v}</Tag> },
+                        { title: '名称', dataIndex: 'name' },
+                        { title: '状态', dataIndex: 'status', width: 110, render: (v) => <Tag color={STATUS_COLOR[v] || 'default'}>{v}</Tag> },
+                        {
+                          title: '实验', width: 120,
+                          render: (_, r) => r.experiment_short_id ? <a onClick={() => nav(`/experiments/${r.experiment_short_id}`)}>{r.experiment_short_id}</a> : '-',
+                        },
+                        {
+                          title: '产出数据', width: 200,
+                          render: (_, r) => {
+                            const ids = r.experiment_output_data_ids || r.output_data_ids || []
+                            return ids.length ? ids.join(', ') : '-'
+                          },
+                        },
+                      ]}
+                    />
+                )}
+              </Card>
+            ),
+          },
+        ]}
+      />
+
+      <Modal title="绑定实验" open={!!bindNode} onCancel={() => setBindNode(null)} onOk={doBind}>
+        <Typography.Text>输入实验短编号（EXP_xxx）：</Typography.Text>
+        <Input value={bindExpId} onChange={(e) => setBindExpId(e.target.value)} placeholder="EXP_xxxxxxxx" style={{ marginTop: 8 }} />
+      </Modal>
+    </div>
+  )
+}
