@@ -147,6 +147,23 @@ export const api = {
     const { data } = await http.post('/imports', form)
     return data
   },
+  async archiveImportPlan(file: File): Promise<Record<string, unknown>> {
+    const form = new FormData()
+    form.append('file', file)
+    const { data } = await http.post('/imports/archive/plan', form)
+    return data
+  },
+  async archiveImportExecute(file: File, merge_mode = 'none'): Promise<Record<string, unknown>> {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('merge_mode', merge_mode)
+    const { data } = await http.post('/imports/archive/execute', form)
+    return data
+  },
+  async remoteDataOp(shortId: string, action: 'check' | 'retrieve' | 'stash' | 'restore' | 'clean'): Promise<Record<string, unknown>> {
+    const { data } = await http.post(`/remote-data/${shortId}/${action}`)
+    return data
+  },
   async archivePlan(data_short_ids: string[]): Promise<Record<string, unknown>> {
     const { data } = await http.post('/exports/archive/plan', { data_short_ids })
     return data

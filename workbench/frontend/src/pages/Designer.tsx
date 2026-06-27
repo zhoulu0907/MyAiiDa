@@ -136,6 +136,17 @@ export function Designer() {
                 <p>资源成本：{preflight.cost}</p>
                 <p>扫描组合：</p>
                 <ul>{preflight.matrix.slice(0, 10).map((m, i) => (<li key={i}>{JSON.stringify(m)}</li>))}</ul>
+                {preflight.has_cache_hit && preflight.equivalent_runs && preflight.equivalent_runs.length > 0 && (
+                  <div style={{ marginTop: 12, padding: 8, background: '#e6f4ff', borderRadius: 4 }}>
+                    <Typography.Text strong>♻ 存在可复用的等价计算（{preflight.equivalent_runs.length}）</Typography.Text>
+                    <ul>
+                      {preflight.equivalent_runs.slice(0, 5).map((r, i) => (
+                        <li key={i}>{r.run_short_id} · 判读 {r.judgement} · 质量 {r.quality}</li>
+                      ))}
+                    </ul>
+                    <Typography.Text type="secondary">可选择"复用已有结果"或"仍然重新计算"</Typography.Text>
+                  </div>
+                )}
               </>
             ) : (
               <Typography.Text type="secondary">填写参数后点击"预检"查看矩阵与成本预估</Typography.Text>

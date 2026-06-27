@@ -16,6 +16,7 @@ import { Compare } from './pages/Compare'
 import { Datasets } from './pages/Datasets'
 import { Resources } from './pages/Resources'
 import { ArchiveExport } from './pages/ArchiveExport'
+import { ArchiveImport } from './pages/ArchiveImport'
 
 function Protected({ children }: { children: JSX.Element }) {
   const { user, loading } = useAuth()
@@ -51,6 +52,7 @@ export default function App() {
         <Route path="compare" element={<Compare />} />
         <Route path="resources" element={<Resources />} />
         <Route path="exports/archive" element={<ArchiveExport />} />
+        <Route path="imports/archive" element={<ArchiveImport />} />
       </Route>
     </Routes>
   )

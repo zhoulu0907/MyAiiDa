@@ -54,6 +54,8 @@ export interface PreflightResult {
   matrix: Record<string, unknown>[]
   cost: string
   summary: string
+  equivalent_runs?: { run_short_id: string | null; exit_status: number; judgement: string; quality: string; ctime: string }[]
+  has_cache_hit?: boolean
 }
 
 export interface RunRef {

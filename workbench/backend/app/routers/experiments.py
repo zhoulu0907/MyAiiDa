@@ -74,16 +74,71 @@ def preflight(body: ExperimentInput, user: User = Depends(get_current_user), db:
     if template is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=errors.err(errors.NOT_FOUND, "方案不存在"))
     _load_project(db, body.project_short_id, user)
-    _resolve_data_inputs(body.data_inputs, db)  # 缺失会抛 PREFLIGHT_INPUT_INCOMPLETE
+    data_nodes = _resolve_data_inputs(body.data_inputs, db)  # 缺失会抛 PREFLIGHT_INPUT_INCOMPLETE
     matrix = _expand_matrix(body.parameters)
+    # STEP2 §9.1 提交前复用决策：检测等价历史计算
+    equivalent = _find_equivalent_runs(data_nodes, db)
     return {
         "pass": True,
         "template_id": body.template_id,
         "estimated_runs": len(matrix),
         "matrix": matrix,
         "cost": template["estimated_cost"],
-        "summary": f"将运行 {len(matrix)} 次 {template['name']}",
+        "equivalent_runs": equivalent,
+        "has_cache_hit": len(equivalent) > 0,
+        "summary": f"将运行 {len(matrix)} 次 {template['name']}"
+        + ("（存在可复用的等价计算）" if equivalent else ""),
     }
+
+
+def _find_equivalent_runs(data_nodes: dict, db: Session) -> list[dict]:
+    """沿 data 节点的 outgoing INPUT_CALC/INPUT_WORK 链查找成功的等价历史计算。
+
+    排除 extras lab.cache.invalid==true 的节点（缓存治理）。
+    """
+    from aiida.common.links import LinkType
+    from aiida.orm import ProcessNode
+
+    from ..aiida_helpers import get_judgement, get_quality, short_id_of
+
+    candidates: set[int] = set()
+    for port, node in data_nodes.items():
+        for link in node.get_outgoing(link_type=(LinkType.INPUT_CALC, LinkType.INPUT_WORK)).all():
+            if isinstance(link.node, ProcessNode):
+                candidates.add(link.node.pk)
+    # 多输入取交集：每个等价运行必须以全部 data 输入为输入
+    if len(data_nodes) > 1:
+        per_input = []
+        for node in data_nodes.values():
+            pks = {
+                link.node.pk
+                for link in node.get_outgoing(link_type=(LinkType.INPUT_CALC, LinkType.INPUT_WORK)).all()
+                if isinstance(link.node, ProcessNode)
+            }
+            per_input.append(pks)
+        candidates = set.intersection(*per_input) if per_input else set()
+
+    from aiida import orm
+
+    result = []
+    for pk in candidates:
+        proc = orm.load_node(pk)
+        if proc.exit_status != 0:
+            continue
+        lab = dict(proc.extras.get("lab") or {})
+        if lab.get("cache", {}).get("invalid") is True:
+            continue
+        result.append(
+            {
+                "run_short_id": short_id_of(db, proc),
+                "exit_status": proc.exit_status,
+                "judgement": get_judgement(proc),
+                "quality": get_quality(proc),
+                "ctime": proc.ctime.isoformat(),
+            }
+        )
+    result.sort(key=lambda r: r["ctime"], reverse=True)
+    return result
 
 
 @router.post("/experiments")

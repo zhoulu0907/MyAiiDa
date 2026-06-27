@@ -15,6 +15,7 @@ const menuItems = [
   { key: '/compare', label: '结果对比' },
   { key: '/resources', label: '资源中心' },
   { key: '/exports/archive', label: '归档导出' },
+  { key: '/imports/archive', label: '归档导入' },
 ]
 
 export function AppLayout() {
