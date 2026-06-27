@@ -10,14 +10,12 @@ const { Header, Sider, Content } = Layout
 const menuItems = [
   { key: '/', label: '工作台' },
   { key: '/projects', label: '项目' },
+  { key: '/experiments', label: '实验' },
+  { key: '/tasks', label: '任务' },
+  { key: '/data', label: '数据' },
   { key: '/templates', label: '方案库' },
-  { key: '/data', label: '数据资产' },
-  { key: '/datasets', label: '数据集' },
-  { key: '/imports', label: '导入中心' },
-  { key: '/compare', label: '结果对比' },
-  { key: '/resources', label: '资源中心' },
-  { key: '/exports/archive', label: '归档导出' },
-  { key: '/imports/archive', label: '归档导入' },
+  { key: '/resources', label: '资源' },
+  { key: '/exports/archive', label: '归档' },
 ]
 
 export function AppLayout() {

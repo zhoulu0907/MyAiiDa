@@ -17,6 +17,8 @@ import { Datasets } from './pages/Datasets'
 import { Resources } from './pages/Resources'
 import { ArchiveExport } from './pages/ArchiveExport'
 import { ArchiveImport } from './pages/ArchiveImport'
+import { Experiments } from './pages/Experiments'
+import { Tasks } from './pages/Tasks'
 
 function Protected({ children }: { children: JSX.Element }) {
   const { user, loading } = useAuth()
@@ -39,6 +41,9 @@ export default function App() {
         }
       >
         <Route index element={<Workbench />} />
+        <Route path="workbench" element={<Workbench />} />
+        <Route path="experiments" element={<Experiments />} />
+        <Route path="tasks" element={<Tasks />} />
         <Route path="projects" element={<Projects />} />
         <Route path="projects/:id" element={<Projects />} />
         <Route path="templates" element={<Templates />} />

@@ -10,6 +10,24 @@ interface Summary {
   activity?: { action: string; actor: string; at: string; target: string }[]
 }
 
+// GAP-MVP §5.1：将 audit action 转为业务文案
+function actionToText(action: string, target: string): string {
+  switch (action) {
+    case 'experiment.submit':
+      return `提交了实验 ${target}`
+    case 'run.clone':
+      return `克隆并重跑了运行 ${target}`
+    case 'judgement.set':
+      return `设置了结果判读 ${target}`
+    case 'project.create':
+      return `创建了项目 ${target}`
+    case 'dataset.release':
+      return `发布了数据集 ${target}`
+    default:
+      return `更新了对象 ${target}`
+  }
+}
+
 export function Workbench() {
   const [data, setData] = useState<Summary | null>(null)
   const [loading, setLoading] = useState(true)
@@ -21,18 +39,21 @@ export function Workbench() {
   if (loading) return <Spin />
   if (!data) return <Alert type="error" message="加载失败" />
 
+  // MVP：任务运行中占位（ResearchTask API 尚未集成）
+  const tasksRunning = 0
+
   return (
     <div>
       <Typography.Title level={3}>我的工作台</Typography.Title>
       <Row gutter={16}>
         <Col span={6}>
           <Card>
-            <Statistic title="正在运行" value={data.running} />
+            <Statistic title="实验运行中" value={data.running} />
           </Card>
         </Col>
         <Col span={6}>
           <Card>
-            <Statistic title="待我处理" value={data.todo} />
+            <Statistic title="任务运行中" value={tasksRunning} />
           </Card>
         </Col>
         <Col span={6}>
@@ -53,7 +74,7 @@ export function Workbench() {
               key: i,
               children: (
                 <span>
-                  <strong>{a.actor}</strong> 执行了 <strong>{a.action}</strong>（对象 {a.target}） · {new Date(a.at).toLocaleString()}
+                  <strong>{a.actor}</strong> {actionToText(a.action, a.target)} · {new Date(a.at).toLocaleString()}
                 </span>
               ),
             }))}
