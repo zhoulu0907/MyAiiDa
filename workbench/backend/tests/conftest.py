@@ -118,12 +118,15 @@ def _clean_readmodels():
     避免跨测试的 UNIQUE 约束冲突（AiiDA profile 状态会跨测试残留）。
     """
     from app.db import get_session_factory
-    from app.models import AuditLog, DatasetRelease, Project, ProjectMember, TaskRecord
+    from app.models import (
+        AuditLog, DatasetRelease, Experiment, ExperimentBatch, Project, ProjectMember,
+        ResearchTask, TaskNode, TaskRecord, TaskStage,
+    )
     from sqlalchemy import delete
 
     factory = get_session_factory()
     db = factory()
-    for model in (DatasetRelease, TaskRecord, AuditLog, ProjectMember, Project):
+    for model in (TaskNode, TaskStage, ResearchTask, ExperimentBatch, Experiment, DatasetRelease, TaskRecord, AuditLog, ProjectMember, Project):
         db.execute(delete(model))
     db.commit()
     db.close()

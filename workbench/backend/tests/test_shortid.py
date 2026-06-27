@@ -46,4 +46,4 @@ def test_dateless_resource_kind(db_session):
 
 
 def test_kinds_complete():
-    assert KINDS == {"PRJ", "EXP", "RUN", "DAT", "GRP", "CMP", "COD"}
+    assert KINDS == {"PRJ", "EXP", "BAT", "RUN", "TSK", "STG", "NOD", "DAT", "DST", "GRP", "ARC", "CMP", "COD"}

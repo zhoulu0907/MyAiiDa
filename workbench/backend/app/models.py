@@ -127,3 +127,120 @@ class DatasetRelease(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     archive_checksum: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(default=_now)
+
+
+# ---- 实验 / 任务 MVP 业务对象（PRD_MVP §3）----
+
+
+class Experiment(Base):
+    """实验：数据产生的基本业务单元（EXP），可独立或归属任务节点。"""
+
+    __tablename__ = "experiments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    short_id: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    template_id: Mapped[str] = mapped_column(String(64), default="")
+    template_version: Mapped[str] = mapped_column(String(32), default="")
+    # 任务内实验归属（独立实验为 None）
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("research_tasks.id"), nullable=True, index=True)
+    stage_id: Mapped[int | None] = mapped_column(ForeignKey("task_stages.id"), nullable=True)
+    node_id: Mapped[int | None] = mapped_column(ForeignKey("task_nodes.id"), nullable=True)
+    is_standalone: Mapped[bool] = mapped_column(default=True)
+    experiment_type: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(32), default="草稿")  # 草稿/等待资源/运行中/已完成/需关注/已停止
+    judgement: Mapped[str] = mapped_column(String(32), default="待判读")  # 待判读/可用/存疑/排除
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    parameter_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    code_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    computer_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    queue: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    latest_run_short_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    run_count: Mapped[int] = mapped_column(default=0)
+    output_data_ids: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    updated_at: Mapped[datetime] = mapped_column(default=_now)
+
+
+class ExperimentBatch(Base):
+    """实验批次（BAT）：参数扫描/多样本执行集合，不是任务。"""
+
+    __tablename__ = "experiment_batches"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    short_id: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    template_id: Mapped[str] = mapped_column(String(64), default="")
+    experiment_ids: Mapped[list] = mapped_column(JSON)  # EXP short_id 列表
+    matrix_summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+
+
+class ResearchTask(Base):
+    """任务（TSK）：面向科研目标的流程编排对象。表名 research_tasks 避免与 TaskRecord 冲突。"""
+
+    __tablename__ = "research_tasks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    short_id: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    objective: Mapped[str] = mapped_column(Text, default="")
+    task_type: Mapped[str] = mapped_column(String(64), default="")
+    template_id: Mapped[str] = mapped_column(String(64), default="")
+    template_version: Mapped[str] = mapped_column(String(32), default="")
+    status: Mapped[str] = mapped_column(String(32), default="草稿")  # 草稿/待执行/运行中/部分失败/已完成/需关注/已停止/已归档
+    current_stage_id: Mapped[int | None] = mapped_column(nullable=True)
+    node_count: Mapped[int] = mapped_column(default=0)
+    completed_count: Mapped[int] = mapped_column(default=0)
+    failed_count: Mapped[int] = mapped_column(default=0)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    root_process_uuid: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    result_data_ids: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    archive_short_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    updated_at: Mapped[datetime] = mapped_column(default=_now)
+
+
+class TaskStage(Base):
+    """任务阶段（STG）。"""
+
+    __tablename__ = "task_stages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    short_id: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("research_tasks.id"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    order: Mapped[int] = mapped_column(default=0)
+    description: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(32), default="未开始")
+    node_count: Mapped[int] = mapped_column(default=0)
+    completed_count: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+
+
+class TaskNode(Base):
+    """任务节点（NOD）：实验/计算/判断/人工确认等。"""
+
+    __tablename__ = "task_nodes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    short_id: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("research_tasks.id"), index=True)
+    stage_id: Mapped[int] = mapped_column(ForeignKey("task_stages.id"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    order: Mapped[int] = mapped_column(default=0)
+    node_type: Mapped[str] = mapped_column(String(32), default="experiment")  # experiment/calculation/decision/manual_approval/parameter/config
+    predecessor_ids: Mapped[list] = mapped_column(JSON)  # NOD id 列表
+    status: Mapped[str] = mapped_column(String(32), default="未开始")  # 未开始/等待前置节点/等待资源/运行中/已完成/失败/跳过/人工确认中/已停止
+    bound_experiment_id: Mapped[int | None] = mapped_column(ForeignKey("experiments.id"), nullable=True)
+    bound_run_short_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    bound_data_asset_ids: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    config_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+    updated_at: Mapped[datetime] = mapped_column(default=_now)

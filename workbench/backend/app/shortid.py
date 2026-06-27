@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from .models import ShortIdIndex
 
-KINDS = {"PRJ", "EXP", "RUN", "DAT", "GRP", "CMP", "COD"}
+KINDS = {"PRJ", "EXP", "BAT", "RUN", "TSK", "STG", "NOD", "DAT", "DST", "GRP", "ARC", "CMP", "COD"}
 _DATELESS = {"CMP", "COD"}
 
 _RE = re.compile(r"^(?P<kind>[A-Z]{3})(?:-(?P<date>\d{8}))?-(?P<seq>\d{3,})$")
