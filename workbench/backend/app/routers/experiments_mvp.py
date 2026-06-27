@@ -62,10 +62,22 @@ def _experiment_task_display(exp: Experiment) -> str:
 
 
 def _experiment_brief(exp: Experiment) -> dict:
+    # 关联项目短编号/名称（前端列表展示与跳转用）
+    from sqlalchemy.orm import object_session
+
+    proj_short = proj_name = None
+    sess = object_session(exp)
+    if sess is not None:
+        proj = sess.query(Project).filter(Project.id == exp.project_id).first()
+        if proj:
+            proj_short = proj.short_id
+            proj_name = proj.name
     return {
         "short_id": exp.short_id,
         "name": exp.name,
         "project_id": exp.project_id,
+        "project": proj_short,
+        "project_name": proj_name,
         "task": _experiment_task_display(exp),
         "stage": exp.stage_id,
         "node": exp.node_id,
