@@ -1,7 +1,9 @@
-import { Avatar, Dropdown, Layout, Menu, Space, Typography } from 'antd'
+import { Avatar, Dropdown, Layout, Menu, Space, Typography, Alert, Button } from 'antd'
 import { LogoutOutlined, UserOutlined } from '@ant-design/icons'
+import { useEffect, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { api } from '../api/client'
 
 const { Header, Sider, Content } = Layout
 
@@ -22,6 +24,18 @@ export function AppLayout() {
   const nav = useNavigate()
   const loc = useLocation()
   const { user, logout } = useAuth()
+  const [backendDown, setBackendDown] = useState(false)
+
+  // GAP-P0-001-02：后端不可用 5s 内提示 + 重试（不显示空白页/堆栈）
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>
+    const check = () => {
+      api.runtimeStatus().then((s) => setBackendDown(!s || s.status === 'unreachable' || s.storage_ok === false)).catch(() => setBackendDown(true))
+    }
+    check()
+    timer = setInterval(check, 5000)
+    return () => clearInterval(timer)
+  }, [])
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
@@ -62,6 +76,16 @@ export function AppLayout() {
           />
         </Sider>
         <Content style={{ padding: 24, background: '#f5f5f5' }}>
+          {backendDown && (
+            <Alert
+              type="error"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message="后端服务不可用"
+              description="无法连接业务后端，请确认后端已启动。将每 5 秒自动重试。"
+              action={<Button size="small" onClick={() => window.location.reload()}>立即重试</Button>}
+            />
+          )}
           <Outlet />
         </Content>
       </Layout>

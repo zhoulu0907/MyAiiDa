@@ -44,6 +44,11 @@ export function extractError(err: unknown): string {
 
 // ---- 认证 ----
 export const api = {
+  async runtimeStatus(): Promise<{ status: string; storage_ok: boolean; broker: string | null }> {
+    // GAP-P0-001：探测不抛（validateStatus 全接受），网络错误返回 degraded
+    const { data } = await http.get('/runtime/status', { validateStatus: () => true }).catch(() => ({ data: { status: 'unreachable', storage_ok: false, broker: null } }))
+    return data
+  },
   async login(username: string, password: string): Promise<LoginResponse> {
     const { data } = await http.post<LoginResponse>('/auth/login', { username, password })
     localStorage.setItem(TOKEN_KEY, data.token)
