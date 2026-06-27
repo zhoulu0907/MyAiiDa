@@ -169,4 +169,23 @@ export const taskApi = {
     (await http.get(`/research-tasks/${id}/results`)).data,
   graphData: async (id: string): Promise<TaskGraphData> =>
     (await http.get(`/research-tasks/${id}/graph-data`)).data,
+  // ---- 任务流程编排（task_designer）----
+  addStage: async (tsk: string, body: { name: string; order?: number }): Promise<{ short_id: string; name: string; order: number }> =>
+    (await http.post(`/research-tasks/${tsk}/stages`, body)).data,
+  updateStage: async (tsk: string, stg: string, body: { name?: string; order?: number }): Promise<{ short_id: string; name: string; order: number }> =>
+    (await http.put(`/research-tasks/${tsk}/stages/${stg}`, body)).data,
+  deleteStage: async (tsk: string, stg: string): Promise<{ deleted: string }> =>
+    (await http.delete(`/research-tasks/${tsk}/stages/${stg}`)).data,
+  addNode: async (tsk: string, body: { stage_short_id: string; name: string; node_type: string; order?: number; predecessor_ids?: string[] }): Promise<{ short_id: string; name: string; node_type: string }> =>
+    (await http.post(`/research-tasks/${tsk}/nodes`, body)).data,
+  updateNode: async (tsk: string, nod: string, body: { name?: string; node_type?: string; order?: number; predecessor_ids?: string[] }): Promise<{ short_id: string; name: string; node_type: string }> =>
+    (await http.put(`/research-tasks/${tsk}/nodes/${nod}`, body)).data,
+  deleteNode: async (tsk: string, nod: string): Promise<{ deleted: string }> =>
+    (await http.delete(`/research-tasks/${tsk}/nodes/${nod}`)).data,
+  updateNodePosition: async (tsk: string, nod: string, x: number, y: number): Promise<{ short_id: string; position: { x: number; y: number } }> =>
+    (await http.put(`/research-tasks/${tsk}/nodes/${nod}/position`, { x, y })).data,
+  addEdge: async (tsk: string, src: string, tgt: string): Promise<{ source: string; target: string; created: boolean }> =>
+    (await http.post(`/research-tasks/${tsk}/edges`, { source_nod_short_id: src, target_nod_short_id: tgt })).data,
+  deleteEdge: async (tsk: string, src: string, tgt: string): Promise<{ source: string; target: string; deleted: boolean }> =>
+    (await http.delete(`/research-tasks/${tsk}/edges`, { data: { source_nod_short_id: src, target_nod_short_id: tgt } })).data,
 }
