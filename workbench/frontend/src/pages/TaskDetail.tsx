@@ -237,7 +237,8 @@ export function TaskDetail({ shortId, onBack }: { shortId: string; onBack: () =>
                     <Tag color="error">异常 {detail.failed_count}</Tag>
                   </Space>
                 </Card>
-                <Card size="small" title="Provenance 知识图谱" styles={{ body: { padding: 0 } }}>
+                <Card size="small" title="Provenance 知识图谱" styles={{ body: { padding: 0 } }}
+                  extra={<Button size="small" onClick={() => nav(`/tasks/${shortId}/designer`)}>编辑画布</Button>}>
                   {!graphData ? (
                     <Spin style={{ display: 'block', padding: 40 }} />
                   ) : graphData.nodes.length === 0 ? (
