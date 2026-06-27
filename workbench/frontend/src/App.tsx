@@ -19,6 +19,7 @@ import { ArchiveExport } from './pages/ArchiveExport'
 import { ArchiveImport } from './pages/ArchiveImport'
 import { Experiments } from './pages/Experiments'
 import { Tasks } from './pages/Tasks'
+import { DataSearch } from './pages/DataSearch'
 
 function Protected({ children }: { children: JSX.Element }) {
   const { user, loading } = useAuth()
@@ -51,6 +52,7 @@ export default function App() {
         <Route path="experiments/:batchId" element={<BatchMonitor />} />
         <Route path="runs/:runId" element={<RunDetailPage />} />
         <Route path="data" element={<DataCatalog />} />
+        <Route path="data/search" element={<DataSearch />} />
         <Route path="data/:assetId" element={<DataDetail />} />
         <Route path="datasets" element={<Datasets />} />
         <Route path="imports" element={<ImportCenter />} />
