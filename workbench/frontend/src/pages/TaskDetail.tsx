@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Card, Descriptions, Input, Modal, Progress, Space, Spin, Table, Tabs, Tag, Timeline, Typography, message } from 'antd'
 import { ArrowLeftOutlined, CheckCircleOutlined, ExperimentOutlined, PlayCircleOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
@@ -18,6 +18,16 @@ const EVENT_COLOR: Record<string, string> = {
   'task.completed': 'gold',
 }
 
+const AVAILABLE_STATUS = new Set(['已完成', 'processed', 'finished', 'success', 'available', '已处理'])
+
+interface DataAssetRow {
+  dat: string
+  nodeShortId: string
+  nodeName: string
+  expShortId?: string
+  status: string
+}
+
 function eventText(e: ReplayEvent): string {
   switch (e.event) {
     case 'task.started': return `任务创建：${e.name}（${e.short_id}）`
@@ -26,7 +36,7 @@ function eventText(e: ReplayEvent): string {
     case 'node.state_change':
       return `节点 ${e.name}（${e.short_id}）状态变更：${e.from} → ${e.to}`
     case 'task.completed': return `任务 ${e.short_id} 结束，状态：${e.status}`
-    default: return `${e.event}`
+    default: return '过程事件'
   }
 }
 
@@ -45,6 +55,24 @@ export function TaskDetail({ shortId, onBack }: { shortId: string; onBack: () =>
   const expShortByNode: Record<string, string> = {}
   results?.node_results.forEach((r) => { if (r.experiment_short_id) expShortByNode[r.node_short_id] = r.experiment_short_id })
 
+  const dataAssets = useMemo<DataAssetRow[]>(() => {
+    if (!results) return []
+    const seen = new Set<string>()
+    const rows: DataAssetRow[] = []
+    const push = (dat: string, node: { short_id: string; name: string } | null, expShortId: string | undefined, status: string) => {
+      if (!dat || seen.has(dat)) return
+      seen.add(dat)
+      rows.push({ dat, nodeShortId: node?.short_id ?? '', nodeName: node?.name ?? '', expShortId, status })
+    }
+    results.result_data_ids.forEach((dat) => push(dat, null, undefined, results.status))
+    results.node_results.forEach((r) => {
+      const ids = (r.experiment_output_data_ids && r.experiment_output_data_ids.length ? r.experiment_output_data_ids : r.output_data_ids) || []
+      ids.forEach((dat) => push(dat, { short_id: r.node_short_id, name: r.name }, r.experiment_short_id, r.experiment_status || r.status))
+    })
+    return rows
+  }, [results])
+  const availableCount = dataAssets.filter((r) => AVAILABLE_STATUS.has(r.status)).length
+
   const loadDetail = () => {
     setLoading(true); setErr('')
     taskApi.detail(shortId)
@@ -54,8 +82,12 @@ export function TaskDetail({ shortId, onBack }: { shortId: string; onBack: () =>
   }
   useEffect(() => {
     loadDetail()
-    taskApi.results(shortId).then(setResults).catch(() => {})
-    taskApi.replay(shortId).then(setReplay).catch(() => {})
+    taskApi.results(shortId)
+      .then(setResults)
+      .catch((e) => { message.error(extractError(e)); setResults({ short_id: shortId, status: '', result_data_ids: [], node_results: [] }) })
+    taskApi.replay(shortId)
+      .then(setReplay)
+      .catch((e) => { message.error(extractError(e)); setReplay({ events: [] }) })
   }, [shortId])
 
   function runValidate() {
@@ -193,9 +225,30 @@ export function TaskDetail({ shortId, onBack }: { shortId: string; onBack: () =>
             children: (
               <Card size="small">
                 {!replay ? <Spin /> : replay.events.length === 0 ? (
-                  <Typography.Text type="secondary">暂无事件</Typography.Text>
+                  <Typography.Text type="secondary">暂无回放事件</Typography.Text>
                 ) : (
-                  <Timeline items={replay.events.map((e, i) => ({ key: i, color: EVENT_COLOR[e.event] || 'gray', children: eventText(e) }))} />
+                  <Timeline
+                    items={replay.events.map((e, i) => {
+                      const st = e.status || e.to
+                      return {
+                        key: i,
+                        color: EVENT_COLOR[e.event] || 'gray',
+                        children: (
+                          <Space direction="vertical" size={0}>
+                            <Space>
+                              <span>{eventText(e)}</span>
+                              {st && <Tag color={STATUS_COLOR[st] || 'default'}>{st}</Tag>}
+                            </Space>
+                            {e.ts && (
+                              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                {new Date(e.ts).toLocaleString()}
+                              </Typography.Text>
+                            )}
+                          </Space>
+                        ),
+                      }
+                    })}
+                  />
                 )}
               </Card>
             ),
@@ -206,26 +259,39 @@ export function TaskDetail({ shortId, onBack }: { shortId: string; onBack: () =>
             children: (
               <Card size="small">
                 {!results ? <Spin /> : (
-                  <Table
-                      rowKey="node_short_id" size="small" pagination={false}
-                      dataSource={results.node_results}
-                      columns={[
-                        { title: '节点', dataIndex: 'node_short_id', width: 110, render: (v) => <Tag color="purple">{v}</Tag> },
-                        { title: '名称', dataIndex: 'name' },
-                        { title: '状态', dataIndex: 'status', width: 110, render: (v) => <Tag color={STATUS_COLOR[v] || 'default'}>{v}</Tag> },
-                        {
-                          title: '实验', width: 120,
-                          render: (_, r) => r.experiment_short_id ? <a onClick={() => nav(`/experiments/${r.experiment_short_id}`)}>{r.experiment_short_id}</a> : '-',
-                        },
-                        {
-                          title: '产出数据', width: 200,
-                          render: (_, r) => {
-                            const ids = r.experiment_output_data_ids || r.output_data_ids || []
-                            return ids.length ? ids.join(', ') : '-'
+                  <>
+                    <Space style={{ marginBottom: 12 }}>
+                      <Tag>数据资产 {dataAssets.length}</Tag>
+                      <Tag color="success">可用 {availableCount}</Tag>
+                    </Space>
+                    {dataAssets.length === 0 ? (
+                      <Typography.Text type="secondary">暂无结果数据</Typography.Text>
+                    ) : (
+                      <Table
+                        rowKey="dat" size="small" pagination={false}
+                        dataSource={dataAssets}
+                        columns={[
+                          { title: 'DAT 短编号', dataIndex: 'dat', width: 170, render: (v: string) => <Tag color="cyan">{v}</Tag> },
+                          {
+                            title: '来源节点', width: 220,
+                            render: (_, r) => r.nodeShortId
+                              ? <Space><Tag color="purple">{r.nodeShortId}</Tag><span>{r.nodeName}</span></Space>
+                              : <Typography.Text type="secondary">任务汇总</Typography.Text>,
                           },
-                        },
-                      ]}
-                    />
+                          {
+                            title: '所属实验', width: 140,
+                            render: (_, r) => r.expShortId
+                              ? <a onClick={() => nav(`/experiments/${r.expShortId}`)}>{r.expShortId}</a>
+                              : '-',
+                          },
+                          {
+                            title: '状态', dataIndex: 'status', width: 120,
+                            render: (v: string) => v ? <Tag color={STATUS_COLOR[v] || 'default'}>{v}</Tag> : '-',
+                          },
+                        ]}
+                      />
+                    )}
+                  </>
                 )}
               </Card>
             ),
