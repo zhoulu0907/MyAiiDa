@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from .. import errors
 from ..aiida_client import ensure_profile
-from ..aiida_helpers import load_node_by_short_id, node_ref, run_status_of, short_id_of
+from ..aiida_helpers import load_node_by_short_id, node_ref, node_type_short, run_status_of, short_id_of
 from ..auth import get_current_user, write_audit
 from ..db import get_db
 from ..models import Project, User
@@ -44,11 +44,11 @@ def run_detail(run_short_id: str, user: User = Depends(get_current_user), db: Se
     inputs = []
     for label in node.inputs:
         v = getattr(node.inputs, label)
-        inputs.append({"name": label, "ref": {"pk": v.pk, "type": v.node_type.split(".")[-1], "short_id": short_id_of(db, v)}})
+        inputs.append({"name": label, "ref": {"pk": v.pk, "type": node_type_short(v), "short_id": short_id_of(db, v)}})
     outputs = []
     for label in node.outputs:
         v = getattr(node.outputs, label)
-        outputs.append({"name": label, "ref": {"pk": v.pk, "type": v.node_type.split(".")[-1], "short_id": short_id_of(db, v)}})
+        outputs.append({"name": label, "ref": {"pk": v.pk, "type": node_type_short(v), "short_id": short_id_of(db, v)}})
 
     diagnosis = None
     if failed:

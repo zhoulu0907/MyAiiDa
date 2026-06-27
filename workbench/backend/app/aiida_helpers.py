@@ -58,8 +58,13 @@ def short_id_of(db: Session, node) -> str | None:
     return row.short_id if row else None
 
 
+def node_type_short(node) -> str:
+    """aiida node_type 形如 'data.structure.StructureData.'（尾部含 '.'），取末段类名。"""
+    return (node.node_type or "").rstrip(".").split(".")[-1] or (node.node_type or "")
+
+
 def node_ref(db: Session, node, kind: str, status: str | None = None) -> ObjectRef:
-    label = node.label or node.node_type.split(".")[-1]
+    label = node.label or node_type_short(node)
     return ObjectRef(
         short_id=short_id_of(db, node),
         name=label,
