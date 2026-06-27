@@ -37,6 +37,33 @@ def list_computers() -> dict:
     return {"items": items, "count": len(items)}
 
 
+@router.get("/computers/compatible")
+def list_compatible_computers(code_id: str | None = None) -> dict:
+    """与给定 Code 兼容的可用 Computer（MVP：全部已配置 Computer；dev 无 Computer 返回空）。
+
+    AiiDA 2.9 无全局 enabled 标志（按用户 authinfo 控制），MVP 不做过滤；
+    code_id 用于真实部署按 Code 所在 machine 过滤。
+    """
+    from aiida.orm import Computer, QueryBuilder
+
+    ensure_profile()
+    builder = QueryBuilder().append(Computer)
+    items = []
+    for (computer,) in builder.iterall():
+        items.append(
+            {
+                "short_id": None,
+                "name": computer.label,
+                "hostname": computer.hostname,
+                "scheduler": computer.scheduler_type,
+                "transport_type": computer.transport_type,
+                "enabled": True,  # MVP：已配置即视为可用（2.9 无全局 enabled 标志）
+                "description": computer.description,
+            }
+        )
+    return {"items": items, "count": len(items), "code_id": code_id}
+
+
 @router.get("/codes")
 def list_codes() -> dict:
     """Code 列表 + 验证状态（MVP：基本信息）。"""
@@ -57,6 +84,29 @@ def list_codes() -> dict:
         for (code,) in builder.iterall()
     ]
     return {"items": items, "count": len(items)}
+
+
+@router.get("/codes/compatible")
+def list_compatible_codes(template_id: str | None = None) -> dict:
+    """与模板兼容的 Code 列表（MVP：返回全部 InstalledCode，标注 default_calc_job_plugin）。
+
+    真实部署按模板 calc_job 插件过滤；dev 无 Code 时返回空列表。
+    """
+    from aiida.orm import InstalledCode, QueryBuilder
+
+    ensure_profile()
+    builder = QueryBuilder().append(InstalledCode)
+    items = [
+        {
+            "short_id": None,
+            "name": code.label,
+            "plugin": code.default_calc_job_plugin,
+            "computer": code.computer.label if code.computer is not None else None,
+            "type": "installed",
+        }
+        for (code,) in builder.iterall()
+    ]
+    return {"items": items, "count": len(items), "template_id": template_id}
 
 
 @router.get("/plugins")

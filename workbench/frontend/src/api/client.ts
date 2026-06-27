@@ -208,4 +208,12 @@ export const api = {
     const { data } = await http.get('/computers')
     return data
   },
+  async compatibleCodes(templateId: string): Promise<{ items: Record<string, unknown>[]; count: number }> {
+    const { data } = await http.get('/codes/compatible', { params: { template_id: templateId } })
+    return data
+  },
+  async compatibleComputers(codeId?: string): Promise<{ items: Record<string, unknown>[]; count: number }> {
+    const { data } = await http.get('/computers/compatible', { params: { code_id: codeId } })
+    return data
+  },
 }

@@ -28,6 +28,10 @@ class ExperimentInput(BaseModel):
     data_inputs: dict[str, str] = {}  # 端口名 -> 数据资产短编号
     parameters: dict[str, Any] = {}  # 可能含列表值用于扫描
     name: str = ""
+    # GAP-P0-004：计算软件/资源选择（MVP 无短编号，传 Code/Computer 的 label）
+    code_short_id: str | None = None
+    computer_short_id: str | None = None
+    queue: str | None = None
 
 
 def _expand_matrix(parameters: dict) -> list[dict]:
@@ -79,14 +83,66 @@ def preflight(body: ExperimentInput, user: User = Depends(get_current_user), db:
     matrix = _expand_matrix(body.parameters)
     # STEP2 §9.1 提交前复用决策：检测等价历史计算
     equivalent = _find_equivalent_runs(data_nodes, db)
+
+    # GAP-P0-004：Code/Computer 选择与可用性预检
+    from aiida.orm import Code, Computer, QueryBuilder
+
+    codes = [row[0] for row in QueryBuilder().append(Code).iterall()]
+    computers = [row[0] for row in QueryBuilder().append(Computer).iterall()]
+    checks: list[dict] = []
+
+    def add(code: str, status: str, message: str) -> None:
+        checks.append({"code": code, "status": status, "message": message})
+
+    has_fail = False
+    # CODE_SELECTED：未选 Code 时，dev（无 Code）标 skip 不阻断，真实环境标 fail
+    if body.code_short_id:
+        add("CODE_SELECTED", "pass", "已选择计算软件")
+    elif codes:
+        add("CODE_SELECTED", "fail", "请选择计算软件")
+        has_fail = True
+    else:
+        add("CODE_SELECTED", "skip", "dev 环境无真实 Code，内置 calcfunction")
+    # COMPUTER_SELECTED
+    if body.computer_short_id:
+        add("COMPUTER_SELECTED", "pass", "已选择计算资源")
+    elif computers:
+        add("COMPUTER_SELECTED", "fail", "请选择计算资源")
+        has_fail = True
+    else:
+        add("COMPUTER_SELECTED", "skip", "dev 环境无真实 Computer，内置 calcfunction")
+    # CODE_COMPATIBLE：MVP 模板为 calcfunction，无 calcjob 插件约束；真实部署按模板插件过滤
+    if body.code_short_id:
+        matched = next((c for c in codes if c.label == body.code_short_id), None)
+        if matched is None:
+            add("CODE_COMPATIBLE", "fail", f"Code 不存在: {body.code_short_id}")
+            has_fail = True
+        else:
+            add("CODE_COMPATIBLE", "pass", "Code 与方案兼容")
+    else:
+        add("CODE_COMPATIBLE", "skip", "未选择 Code，跳过兼容性检查")
+    # COMPUTER_AVAILABLE
+    if body.computer_short_id:
+        matched = next((c for c in computers if c.label == body.computer_short_id), None)
+        if matched is None:
+            add("COMPUTER_AVAILABLE", "fail", f"Computer 不可用: {body.computer_short_id}")
+            has_fail = True
+        else:
+            add("COMPUTER_AVAILABLE", "pass", "Computer 可用")
+    else:
+        add("COMPUTER_AVAILABLE", "skip", "未选择 Computer，跳过可用性检查")
+
+    can_submit = not has_fail
     return {
-        "pass": True,
+        "pass": can_submit,
+        "can_submit": can_submit,
         "template_id": body.template_id,
         "estimated_runs": len(matrix),
         "matrix": matrix,
         "cost": template["estimated_cost"],
         "equivalent_runs": equivalent,
         "has_cache_hit": len(equivalent) > 0,
+        "checks": checks,
         "summary": f"将运行 {len(matrix)} 次 {template['name']}"
         + ("（存在可复用的等价计算）" if equivalent else ""),
     }

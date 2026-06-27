@@ -4,6 +4,27 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, extractError } from '../api/client'
 import type { FormSchema, PreflightResult, ProjectSummary, Template, DataAsset } from '../api/types'
 
+// GAP-P0-004：预检项（preflight 返回的 checks 扩展，types.ts 不动故本地定义）
+interface PreflightCheck {
+  code: string
+  status: 'pass' | 'warn' | 'fail' | 'skip'
+  message: string
+}
+type Preflight = PreflightResult & { checks?: PreflightCheck[]; can_submit?: boolean }
+
+const CHECK_STATUS_TYPE: Record<string, 'success' | 'warning' | 'danger' | 'secondary'> = {
+  pass: 'success',
+  warn: 'warning',
+  fail: 'danger',
+  skip: 'secondary',
+}
+const CHECK_STATUS_LABEL: Record<string, string> = {
+  pass: '通过',
+  warn: '警告',
+  fail: '不通过',
+  skip: '跳过',
+}
+
 export function Designer() {
   const nav = useNavigate()
   const [params] = useSearchParams()
@@ -13,9 +34,12 @@ export function Designer() {
   const [schema, setSchema] = useState<FormSchema | null>(null)
   const [projects, setProjects] = useState<ProjectSummary[]>([])
   const [assets, setAssets] = useState<DataAsset[]>([])
-  const [preflight, setPreflight] = useState<PreflightResult | null>(null)
+  const [codes, setCodes] = useState<{ name: string; plugin?: string | null; computer?: string | null }[]>([])
+  const [computers, setComputers] = useState<{ name: string; hostname?: string }[]>([])
+  const [preflight, setPreflight] = useState<Preflight | null>(null)
   const [loading, setLoading] = useState(true)
   const [form] = Form.useForm()
+  const selectedCode = Form.useWatch('code', form)
 
   useEffect(() => {
     Promise.all([api.listTemplates(), api.listProjects(), api.dataCatalog()])
@@ -32,15 +56,25 @@ export function Designer() {
     setPreflight(null)
   }, [templateId])
 
+  // GAP-P0-004：加载与模板兼容的 Code；选择 Code 后加载兼容 Computer
+  useEffect(() => {
+    api.compatibleCodes(templateId).then((r) => setCodes(r.items as { name: string; plugin?: string | null; computer?: string | null }[]))
+  }, [templateId])
+
+  useEffect(() => {
+    api.compatibleComputers(selectedCode as string | undefined).then((r) => setComputers(r.items as { name: string; hostname?: string }[]))
+  }, [selectedCode])
+
   const dataPorts = useMemo(() => (schema?.fields || []).filter((f) => f.widget === 'data-asset'), [schema])
   const paramField = useMemo(() => (schema?.fields || []).find((f) => f.widget === 'form'), [schema])
 
   async function doPreflight(values: Record<string, unknown>) {
     try {
       const payload = buildPayload(values)
-      const r = await api.preflight(payload)
+      const r = (await api.preflight(payload)) as Preflight
       setPreflight(r)
-      message.success(r.summary)
+      if (r.can_submit === false) message.warning(r.summary)
+      else message.success(r.summary)
     } catch (e) {
       message.error(extractError(e))
     }
@@ -65,7 +99,15 @@ export function Designer() {
         }
       }
     }
-    return { template_id: templateId, project_short_id: values.project as string, data_inputs, parameters }
+    return {
+      template_id: templateId,
+      project_short_id: values.project as string,
+      data_inputs,
+      parameters,
+      code_short_id: (values.code as string) || undefined,
+      computer_short_id: (values.computer as string) || undefined,
+      queue: (values.queue as string) || undefined,
+    }
   }
 
   async function doSubmit(values: Record<string, unknown>) {
@@ -117,6 +159,27 @@ export function Designer() {
                   <Input placeholder={`单值或逗号分隔列表以扫描（如 0.95,1.0,1.05）`} />
                 </Form.Item>
               ))}
+              <Form.Item name="code" label="计算软件" extra="dev 环境无真实 Code，可留空（内置 calcfunction）">
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  allowClear
+                  placeholder="选择 Code（与方案兼容）"
+                  options={codes.map((c) => ({ value: c.name, label: c.plugin ? `${c.name} · ${c.plugin}` : c.name }))}
+                />
+              </Form.Item>
+              <Form.Item name="computer" label="计算资源" extra="选择 Code 后过滤可用 Computer">
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  allowClear
+                  placeholder="选择 Computer"
+                  options={computers.map((c) => ({ value: c.name, label: c.hostname ? `${c.name} (${c.hostname})` : c.name }))}
+                />
+              </Form.Item>
+              <Form.Item name="queue" label="队列">
+                <Input placeholder="可选，如：short" />
+              </Form.Item>
               <Form.Item>
                 <Button style={{ marginRight: 8 }} onClick={() => form.validateFields().then(doPreflight)}>
                   预检
@@ -145,6 +208,20 @@ export function Designer() {
                       ))}
                     </ul>
                     <Typography.Text type="secondary">可选择"复用已有结果"或"仍然重新计算"</Typography.Text>
+                  </div>
+                )}
+                {preflight.checks && preflight.checks.length > 0 && (
+                  <div style={{ marginTop: 12 }}>
+                    <Typography.Text strong>预检项</Typography.Text>
+                    <ul style={{ paddingLeft: 18, marginTop: 8 }}>
+                      {preflight.checks.map((c) => (
+                        <li key={c.code} style={{ marginBottom: 4 }}>
+                          <Typography.Text type={CHECK_STATUS_TYPE[c.status] ?? 'secondary'}>{CHECK_STATUS_LABEL[c.status] ?? c.status}</Typography.Text>{' '}
+                          <Typography.Text>{c.code}</Typography.Text>
+                          <Typography.Text type="secondary"> — {c.message}</Typography.Text>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
               </>
