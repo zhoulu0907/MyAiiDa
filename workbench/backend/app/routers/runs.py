@@ -10,6 +10,7 @@ from .. import errors
 from ..aiida_client import ensure_profile
 from ..aiida_helpers import load_node_by_short_id, node_ref, node_type_short, run_status_of, short_id_of
 from ..auth import get_current_user, write_audit
+from ..authz import authorize_short_id
 from ..db import get_db
 from ..models import Project, User
 
@@ -91,17 +92,36 @@ def control_run(
     db: Session = Depends(get_db),
 ) -> dict:
     ensure_profile()
+    authorize_short_id(db, user, run_short_id)  # GAP-P0-006：控制也走对象授权
     from aiida.orm import ProcessNode
 
     node, _ = load_node_by_short_id(db, run_short_id)
-    if body.action == "kill":
-        # MVP：calcfunction 同步运行多为已终结；对运行中节点调用 process control
-        if isinstance(node, ProcessNode) and not node.is_terminated:
-            from aiida.engine import processes  # noqa: F401
+    if not isinstance(node, ProcessNode):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=errors.err(errors.NOT_FOUND, "非运行节点"))
 
-            # 真实终止需 daemon/runner；MVP 记录意图并审计
-        write_audit(db, user, "run.kill", "run", run_short_id, before={"status": run_status_of(node)})
-        return {"short_id": run_short_id, "action": "kill", "status": "已停止"}
+    if body.action == "kill":
+        # GAP-P0-005：已结束进程不伪造 killed，返回当前终态+不可操作原因
+        if node.is_terminated:
+            write_audit(db, user, "run.kill", "run", run_short_id, before={"status": run_status_of(node)}, after={"result": "skipped", "reason": "进程已结束"})
+            return {"short_id": run_short_id, "action": "kill", "result": "skipped", "reason": "进程已结束", "status": run_status_of(node)}
+        # 运行中：调用真实 AiiDA process control 终止（需 broker；无 broker 的 dev 环境降级）
+        from aiida import get_profile
+
+        has_broker = get_profile().process_control_backend == "core.rabbitmq"
+        if has_broker:
+            from aiida.engine.processes.control import kill_processes
+
+            try:
+                kill_processes([node.pk], timeout=5)
+            except Exception as e:  # noqa: BLE001  控制失败保持原状态并显示原因
+                write_audit(db, user, "run.kill", "run", run_short_id, before={"status": run_status_of(node)}, after={"result": "failed", "reason": str(e)})
+                raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail=errors.err(errors.NOT_FOUND, f"终止失败：{e}"))
+            after = run_status_of(node)
+            write_audit(db, user, "run.kill", "run", run_short_id, before={"status": run_status_of(node)}, after={"result": "killed", "status": after})
+            return {"short_id": run_short_id, "action": "kill", "result": "killed", "status": after}
+        # 无 broker（dev sqlite 环境）：calcfunction 同步已多为终结，运行中无法真实 kill
+        write_audit(db, user, "run.kill", "run", run_short_id, before={"status": run_status_of(node)}, after={"result": "degraded", "reason": "无 broker，未真实终止"})
+        return {"short_id": run_short_id, "action": "kill", "result": "degraded", "reason": "当前环境无 RabbitMQ broker，未真实终止进程", "status": run_status_of(node)}
     raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=errors.err(errors.NOT_FOUND, "不支持的操作"))
 
 
