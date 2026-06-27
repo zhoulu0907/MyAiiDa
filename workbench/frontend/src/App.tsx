@@ -1,0 +1,55 @@
+import { Navigate, Route, Routes } from 'react-router-dom'
+import { Spin } from 'antd'
+import { useAuth } from './auth/AuthContext'
+import { AppLayout } from './components/AppLayout'
+import { Login } from './pages/Login'
+import { Workbench } from './pages/Workbench'
+import { Projects } from './pages/Projects'
+import { Templates } from './pages/Templates'
+import { Designer } from './pages/Designer'
+import { BatchMonitor } from './pages/BatchMonitor'
+import { RunDetailPage } from './pages/RunDetail'
+import { DataCatalog } from './pages/DataCatalog'
+import { DataDetail } from './pages/DataDetail'
+import { ImportCenter } from './pages/ImportCenter'
+import { Compare } from './pages/Compare'
+import { Resources } from './pages/Resources'
+import { ArchiveExport } from './pages/ArchiveExport'
+
+function Protected({ children }: { children: JSX.Element }) {
+  const { user, loading } = useAuth()
+  if (loading) return <Spin style={{ padding: 80 }} />
+  if (!user) return <Navigate to="/login" replace />
+  return children
+}
+
+export default function App() {
+  const { user } = useAuth()
+  return (
+    <Routes>
+      <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
+      <Route
+        path="/"
+        element={
+          <Protected>
+            <AppLayout />
+          </Protected>
+        }
+      >
+        <Route index element={<Workbench />} />
+        <Route path="projects" element={<Projects />} />
+        <Route path="projects/:id" element={<Projects />} />
+        <Route path="templates" element={<Templates />} />
+        <Route path="experiments/new" element={<Designer />} />
+        <Route path="experiments/:batchId" element={<BatchMonitor />} />
+        <Route path="runs/:runId" element={<RunDetailPage />} />
+        <Route path="data" element={<DataCatalog />} />
+        <Route path="data/:assetId" element={<DataDetail />} />
+        <Route path="imports" element={<ImportCenter />} />
+        <Route path="compare" element={<Compare />} />
+        <Route path="resources" element={<Resources />} />
+        <Route path="exports/archive" element={<ArchiveExport />} />
+      </Route>
+    </Routes>
+  )
+}
